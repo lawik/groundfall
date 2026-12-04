@@ -1,0 +1,37 @@
+defmodule Groundfall.Control.HeaderRule do
+  @moduledoc """
+  A request header the proxy sets on intercepted requests to matching
+  hosts, replacing whatever the guest sent.
+
+  This is the mechanism for keeping credentials out of VMs: the secret
+  is stored here on the host and joins the request after it has left the
+  guest.
+  """
+
+  use Ash.Resource,
+    otp_app: :groundfall,
+    domain: Groundfall.Control,
+    data_layer: AshSqlite.DataLayer,
+    simple_notifiers: [Groundfall.Control.Reloader]
+
+  sqlite do
+    table "header_rules"
+    repo Groundfall.Repo
+  end
+
+  actions do
+    defaults [:read, :destroy]
+
+    create :put do
+      accept [:host, :header, :value]
+      upsert? true
+    end
+  end
+
+  attributes do
+    attribute :host, :string, primary_key?: true, allow_nil?: false, public?: true
+    attribute :header, :string, primary_key?: true, allow_nil?: false, public?: true
+    attribute :value, :string, allow_nil?: false, public?: true, sensitive?: true
+    timestamps()
+  end
+end

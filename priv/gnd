@@ -1,0 +1,122 @@
+#!/bin/sh
+# gnd - agent sessions in VMs of their own, run by a local groundfall.
+#
+#   gnd                 start a session with a generated name and attach
+#   gnd my-session      attach to my-session, creating it if needed
+#   gnd list            sessions, most recently used first
+#   gnd help            everything else
+#
+# A session is a small VM, a tmux session inside it and an agent inside
+# that. Detach with the usual Ctrl-b d; the agent keeps running.
+#
+# This script only passes its arguments to the groundfall service over
+# the unix socket in its data directory and prints the answer. To attach
+# it then replaces itself with the script the service names, which is an
+# ssh into the VM. It needs curl and ssh.
+#
+# Tab completion:
+#
+#   eval "$(gnd completion bash)"   # or zsh, after compinit
+
+set -eu
+
+home=${GROUNDFALL_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/groundfall}
+socket=${GROUNDFALL_SOCKET:-$home/gnd.sock}
+
+completion() {
+  case ${1:-} in
+    bash)
+      cat <<'GND_BASH'
+_gnd() {
+  local cur=${COMP_WORDS[COMP_CWORD]} commands="list stop rm run console config rule header mcp ca help"
+  case $COMP_CWORD in
+    1) COMPREPLY=($(compgen -W "$(gnd names 2>/dev/null) $commands" -- "$cur")) ;;
+    2)
+      case ${COMP_WORDS[1]} in
+        stop | rm | run | console) COMPREPLY=($(compgen -W "$(gnd names 2>/dev/null)" -- "$cur")) ;;
+        completion) COMPREPLY=($(compgen -W "bash zsh" -- "$cur")) ;;
+      esac
+      ;;
+  esac
+}
+complete -o nosort -F _gnd gnd 2>/dev/null || complete -F _gnd gnd
+GND_BASH
+      ;;
+    zsh)
+      cat <<'GND_ZSH'
+_gnd() {
+  local -a candidates
+  case $CURRENT in
+    2) candidates=(${(f)"$(gnd names 2>/dev/null)"} list stop rm run console config rule header mcp ca help) ;;
+    3)
+      case $words[2] in
+        stop | rm | run | console) candidates=(${(f)"$(gnd names 2>/dev/null)"}) ;;
+        completion) candidates=(bash zsh) ;;
+      esac
+      ;;
+  esac
+  compadd -V gnd -a candidates
+}
+compdef _gnd gnd
+GND_ZSH
+      ;;
+    *)
+      echo "usage: gnd completion bash|zsh" >&2
+      exit 64
+      ;;
+  esac
+}
+
+# Sends its arguments as the command line. What the service prints goes
+# to stdout, `@log` lines to stderr, and the closing instruction, `exec
+# <path>` or `exit <status>`, is left in $outcome.
+request() {
+  count=$#
+  for arg do set -- "$@" --data-urlencode "a[]=$arg"; done
+  shift "$count"
+
+  curl -sS -N --unix-socket "$socket" -X POST "$@" http://gnd/cli | while IFS= read -r line; do
+    case $line in
+      '@log '*) printf '%s\n' "${line#@log }" >&2 ;;
+      '@exec '* | '@exit '*) printf '%s' "${line#@}" > "$outcome" ;;
+      *) printf '%s\n' "$line" ;;
+    esac
+  done
+}
+
+if [ "${1:-}" = completion ]; then
+  completion "${2:-}"
+  exit 0
+fi
+
+if [ ! -S "$socket" ]; then
+  echo "gnd: groundfall is not running (no socket at $socket)" >&2
+  exit 69
+fi
+
+outcome=$(mktemp)
+trap 'rm -f "$outcome"' EXIT
+
+# `gnd run <name> <command...>`: the session is ensured like any other,
+# and the command is handed to the attach script instead of tmux.
+if [ "${1:-}" = run ] && [ "$#" -ge 3 ]; then
+  name=$2
+  shift 2
+  request ensure "$name"
+else
+  request "$@"
+  set --
+fi
+
+result=$(cat "$outcome")
+rm -f "$outcome"
+trap - EXIT
+
+case $result in
+  'exec '*) exec "${result#exec }" "$@" ;;
+  'exit '*) exit "${result#exit }" ;;
+  *)
+    echo "gnd: no answer from groundfall" >&2
+    exit 69
+    ;;
+esac

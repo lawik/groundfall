@@ -1,21 +1,252 @@
 # Groundfall
 
-**TODO: Add description**
+Coding-agent sessions in small VMs of their own, on your own machine, with
+every byte of their network traffic passing through a proxy you control.
 
-## Installation
-
-If [available in Hex](https://hex.pm/docs/publish), the package can be installed
-by adding `groundfall` to your list of dependencies in `mix.exs`:
-
-```elixir
-def deps do
-  [
-    {:groundfall, "~> 0.1.0"}
-  ]
-end
+```sh
+gnd                # start a session with a generated name and attach to it
+gnd my-session     # attach to my-session, creating it if it does not exist
+gnd list           # sessions, most recently used first
 ```
 
-Documentation can be generated with [ExDoc](https://github.com/elixir-lang/ex_doc)
-and published on [HexDocs](https://hexdocs.pm). Once published, the docs can
-be found at <https://hexdocs.pm/groundfall>.
+A session is a lightweight VM, a tmux session inside it, and an agent
+(Claude Code, for now) inside that. Sessions never share a VM. Detach
+with `Ctrl-b d` and the agent keeps working; `gnd my-session` again picks
+it back up, and after the VM has been stopped, resumes the conversation.
 
+Groundfall is the local sibling of [nightsky](https://github.com/lawik/nightsky)
+and [skyfall](https://github.com/lawik/skyfall): one service per machine
+(laptop, desktop), no fleet, no tailnet.
+
+**Status: early.** It works end to end on Linux with KVM, which is the
+only place it has been run. See [Limitations](#limitations).
+
+## What makes it different
+
+The guest has one network interface, and the other end of it is not a
+network. It is a unix socket held by the groundfall service, which
+implements Ethernet, ARP, IP, TCP and DNS in userspace. There is no tap
+device, no bridge, no NAT rule and no root needed on the host. Nothing
+leaves a VM unless code in this application sends it.
+
+That makes interception transparent. Nothing in the guest is configured
+to use a proxy. A connection to `api.example.com:443` is accepted by the
+service *as* `api.example.com`, classified by its first bytes (the TLS
+server name or HTTP `Host` header), and then, depending on policy:
+
+* **mitm** (default for TLS and HTTP): TLS is terminated with a
+  certificate signed by a CA that exists only on your machine and that
+  guests are made to trust. The request can be read, changed, and is then
+  replayed to the real host over a properly verified connection.
+* **passthrough** (default for everything else, such as SSH): connected
+  straight to where the guest was going, logged with the hostname it
+  resolved, but not opened.
+* **deny**: reset, and the name does not resolve.
+
+```
+gnd ──unix socket──▶ groundfall service ──────────────────────────────▶ internet
+ │                    │  control plane: Ash + SQLite                ▲
+ │                    │    sessions, settings, rules, MCP servers   │
+ │                    │  data plane:                                │
+ └──ssh (loopback)──▶ │    userspace TCP/IP ─▶ router ─▶ MITM proxy ┘
+                      │         ▲
+                      │         │ Ethernet frames over a unix socket
+                      └──QEMU───┴──▶ VM: Alpine, sshd, tmux, agent
+```
+
+What this is for:
+
+* **Credentials that never enter the VM.** A header rule sets
+  `Authorization` (or any header) on requests to a host, at the proxy.
+  The guest holds a placeholder.
+* **Seeing and limiting what an agent talks to.** Every connection is
+  logged with its hostname; rules decide per host pattern.
+* **Injecting things into sessions.** MCP servers are configured once on
+  the host and appear in every session.
+
+## Getting started
+
+Requirements on the host: Elixir 1.20+, `qemu-system-*` and `qemu-img`,
+`ssh` and `ssh-keygen`, `curl`, and `socat` for `gnd console`. KVM on
+Linux (`/dev/kvm` readable and writable by your user).
+
+```sh
+mix setup                                   # dependencies
+
+# Build the guest image (Linux, as root: apk's install scripts chroot).
+sudo priv/images/alpine/build.sh ~/.local/share/groundfall/images/alpine
+
+mix run --no-halt                           # the service
+ln -s "$PWD/priv/gnd" ~/.local/bin/gnd      # the CLI
+gnd
+```
+
+In development (`MIX_ENV=dev`) the data directory is `tmp/groundfall` in
+the project, so build the image into `tmp/groundfall/images/alpine` and
+point the CLI at it with `export GROUNDFALL_HOME=$PWD/tmp/groundfall`.
+
+The first `gnd` of a session takes about five seconds: create the disk,
+boot, wait for sshd. Claude Code will ask you to `/login` unless you set
+up a token (below).
+
+## The `gnd` command
+
+```
+gnd [name]                     attach to a session, creating it if needed
+gnd run <name> <command...>    run a command in a session's VM
+gnd list                       sessions, most recently used first
+gnd stop <name>                shut a session's VM down, keeping its disk
+gnd rm <name>                  delete a session and its disk
+gnd console <name>             the VM's serial console (Ctrl-] leaves)
+gnd config [set <key> <value> | unset <key>]
+gnd rule [set <host> mitm|passthrough|deny | rm <host>]
+gnd header [set <host> <header> <value> | rm <host> <header>]
+gnd mcp [add <name> --url <url> [--sse] | add <name> -- <command...> | rm <name>]
+gnd ca                         path of the CA certificate guests trust
+gnd completion bash|zsh
+```
+
+`gnd` is a POSIX shell script that forwards its arguments to the service
+over a unix socket and prints the answer; to attach, it then replaces
+itself with an `ssh` into the VM. All the logic is in the service
+(`Groundfall.Cli`).
+
+### Policy
+
+```sh
+gnd rule set '*.internal.example.com' deny
+gnd rule set github.com passthrough       # e.g. for a client that pins certificates
+gnd config set other deny                 # refuse all TCP that is not TLS or HTTP
+gnd rule                                  # show rules and defaults
+```
+
+`*` matches any run of characters; the longest matching pattern wins.
+Rules take effect on the next connection. Connections that are passed
+through are refused if they lead to a private, loopback or link-local
+address, and so are intercepted requests whose host resolves to one,
+unless `allow_private_networks` is set.
+
+### Credentials at the proxy
+
+```sh
+gnd header set api.example.com authorization 'Bearer real-secret'
+```
+
+Requests to that host through the intercepting proxy get the header set,
+replacing whatever the guest sent. For Claude Code specifically:
+
+```sh
+gnd config set claude_oauth_token "$(claude setup-token)"   # see caveat below
+```
+
+puts a placeholder token in the guest's environment and the real one on
+requests to `api.anthropic.com`. **This path is implemented and unit
+tested but has not been tried against the real API.** A token from
+`setup-token` also does not allow Remote Control.
+
+Secrets are stored in plain text in the SQLite database, in a directory
+only your user can read.
+
+### MCP servers
+
+```sh
+gnd mcp add docs --url https://mcp.example.com/mcp
+gnd mcp add files -- npx -y @modelcontextprotocol/server-filesystem /root/workspace
+```
+
+Servers are written into the guest at boot and handed to Claude Code
+with `--mcp-config`, so sessions get them when they next start. A stdio
+server's command runs inside the VM. An HTTP server is reached from
+inside the VM, which means through the proxy, so its credentials can be
+a header rule instead of being in the guest's config.
+
+### Settings
+
+`gnd config` lists them. The ones that matter most:
+
+| Setting | Default | |
+| --- | --- | --- |
+| `cpus` | every host core | vCPUs per VM |
+| `memory_mb` | half the host's RAM | memory *ceiling* per VM |
+| `disk_gb` | 40 | size a session's disk can grow to |
+| `tls`, `http`, `other` | mitm, mitm, passthrough | what to do when no rule matches |
+
+CPU and memory are deliberately generous. vCPUs are threads that cost
+nothing while idle, and guest memory is only backed by host memory once
+touched and is handed back when freed (measured on KVM: a guest that
+filled and freed 3 GB went from 1.2 GB resident to 4.1 GB and back to
+1.2 GB within seconds). See [docs/design.md](docs/design.md) for what
+this does not cover.
+
+## How a session is put together
+
+* **Disk**: a thin qcow2 layer over the image's root filesystem, in
+  `<data dir>/s/<name>/`. Only what the session writes takes space.
+* **Seed**: a tar archive attached as a second read-only disk, rebuilt at
+  every boot. The image unpacks it and runs its `setup.sh`, which
+  configures the network, installs the SSH keys and the CA, and writes
+  the agent's files. A guest image is anything that honours that
+  contract (`Groundfall.Seed`); it need not be Alpine.
+* **SSH**: the host generates both the login key and the guest's host
+  key, so the first connection is verified, not trusted. The way in is a
+  loopback port that the userspace stack connects to the guest's sshd.
+* **VM lifetime**: QEMU is started detached. Restarting the service
+  resets the VM's connections and nothing else; the agent in tmux keeps
+  running and the service re-adopts the VM.
+
+The data directory is `$GROUNDFALL_HOME`, else
+`$XDG_DATA_HOME/groundfall`, else `~/.local/share/groundfall`.
+
+## Running it as a service
+
+Not packaged yet. A release (`MIX_ENV=prod mix release`) under a systemd
+user unit should work but is untested. If you write the unit, set
+`KillMode=process`: QEMU stays in the unit's cgroup, and the default
+would stop every VM whenever the service restarts.
+
+## Debugging
+
+* `<data dir>/s/<name>/console.log` is the guest's serial console;
+  `/var/log/groundfall-seed.log` in the guest is the seed script's output.
+* Start the service with `GROUNDFALL_PCAP=1` and every frame to and from
+  each guest is written to `net.pcap` in its session directory.
+
+## Limitations
+
+* Only run on Linux x86_64 with KVM so far. The QEMU arguments for
+  macOS (HVF) and aarch64 are written but untested, and there is no way
+  to build the guest image on macOS yet.
+* The network stack does IPv4 TCP, DNS over UDP, and ping. Everything
+  else is dropped: other UDP (so no QUIC, by design, and no NTP), IPv6,
+  IP fragments.
+* The intercepting proxy speaks HTTP/1.1 and HTTP/2 to the guest and
+  HTTP/1.1 upstream. It does not handle WebSocket upgrades, gRPC
+  trailers, or a response that arrives before the request body has been
+  sent (the guest gets a 502). Responses are re-chunked, so
+  `Content-Length` is lost. Set hosts that need these to `passthrough`.
+* A client that pins certificates fails under `mitm`.
+* The private-address check on intercepted requests resolves the name
+  separately from the connection that follows, so a resolver that
+  changes its answer in between defeats it.
+* It is all Elixir, including the TCP stack. Measured here: 70 to 90 MB/s
+  through SSH in either direction. That is plenty for agents and not for
+  much else.
+
+## Development
+
+```sh
+mix precommit    # compile with warnings as errors, format, credo --strict, test
+```
+
+The tests need no VM: `test/groundfall/net/link_test.exs` plays the
+guest, speaking raw Ethernet frames to the stack.
+
+More:
+
+* [docs/design.md](docs/design.md): the decisions and what was looked at
+  to make them (VMMs, guest OS, Nix, memory, the Claude integration).
+* [ROADMAP.md](ROADMAP.md)
+
+## License
+
+Apache-2.0, see [LICENSE.md](LICENSE.md).

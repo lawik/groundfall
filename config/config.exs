@@ -1,6 +1,6 @@
 import Config
 config :groundfall, Groundfall.Repo, timeout: 15_000, busy_timeout: 16_000
-config :groundfall, ecto_repos: [Groundfall.Repo]
+config :groundfall, ecto_repos: [Groundfall.Repo], ash_domains: [Groundfall.Control]
 
 # These enable behaviors that will become the default in the next major
 # version of Ash. Setting them now opts your application into the new

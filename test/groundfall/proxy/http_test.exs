@@ -1,0 +1,147 @@
+defmodule Groundfall.Proxy.HttpTest do
+  @moduledoc """
+  The intercepting listeners, reached the way the network stack reaches
+  them: a loopback connection registered as a guest flow.
+  """
+  use ExUnit.Case, async: false
+
+  alias Groundfall.Control
+  alias Groundfall.Policy
+  alias Groundfall.Proxy
+  alias Groundfall.Proxy.Flows
+  alias Groundfall.Settings
+
+  defmodule Digest do
+    @moduledoc false
+    import Plug.Conn
+
+    def digest(conn, size, hash) do
+      case read_body(conn, length: 100_000) do
+        {:ok, data, conn} -> {conn, size + byte_size(data), :crypto.hash_update(hash, data)}
+        {:more, data, conn} -> digest(conn, size + byte_size(data), :crypto.hash_update(hash, data))
+      end
+    end
+  end
+
+  defmodule Upstream do
+    @moduledoc false
+    @behaviour Plug
+    import Plug.Conn
+    import Groundfall.Proxy.HttpTest.Digest
+
+    @impl true
+    def init(opts), do: opts
+
+    @impl true
+    def call(%{request_path: "/digest"} = conn, _opts) do
+      {conn, size, hash} = digest(conn, 0, :crypto.hash_init(:sha256))
+      send_resp(conn, 200, "#{size} #{Base.encode16(:crypto.hash_final(hash))}")
+    end
+
+    def call(conn, _opts) do
+      {:ok, body, conn} = read_body(conn)
+      seen = Enum.map_join(conn.req_headers, "\n", fn {name, value} -> "#{name}=#{value}" end)
+      send_resp(conn, 201, "#{conn.method} #{conn.request_path}?#{conn.query_string}\n#{body}\n#{seen}")
+    end
+  end
+
+  setup do
+    for record <- Control.list_header_rules!() ++ Control.list_settings!(), do: Ash.destroy!(record)
+    # The upstream in these tests is on loopback.
+    :ok = Settings.put("allow_private_networks", "true")
+    Policy.reload()
+
+    upstream = start_supervised!({Bandit, plug: Upstream, ip: {127, 0, 0, 1}, port: 0, startup_log: false})
+    {:ok, {_address, port}} = ThousandIsland.listener_info(upstream)
+    %{port: port}
+  end
+
+  defp flow(kind, port),
+    do: %{
+      session: "test",
+      kind: kind,
+      host: "localhost",
+      alpn: [],
+      dst_ip: <<127, 0, 0, 1>>,
+      dst_port: port,
+      conn: self()
+    }
+
+  defp exchange(socket, transport, request) do
+    :ok = transport.send(socket, request)
+    receive_all(socket, transport, "")
+  end
+
+  defp receive_all(socket, transport, acc) do
+    case transport.recv(socket, 0, 2_000) do
+      {:ok, data} ->
+        if String.ends_with?(acc <> data, "0\r\n\r\n"),
+          do: acc <> data,
+          else: receive_all(socket, transport, acc <> data)
+
+      {:error, _closed} ->
+        acc
+    end
+  end
+
+  test "a registered flow is replayed upstream with header rules applied", %{port: port} do
+    Control.put_header_rule!("localhost", "authorization", "Bearer real")
+    {:ok, socket} = :gen_tcp.connect({127, 0, 0, 1}, Proxy.port(:http), [:binary, active: false])
+    :ok = Flows.register(socket, flow(:http, port))
+
+    request =
+      "POST /v1/things?x=1 HTTP/1.1\r\nHost: ignored.example\r\nAuthorization: Bearer placeholder\r\nContent-Length: 5\r\n\r\nhello"
+
+    response = exchange(socket, :gen_tcp, request)
+
+    assert response =~ "HTTP/1.1 201"
+    assert response =~ "POST /v1/things?x=1"
+    assert response =~ "hello"
+    assert response =~ "authorization=Bearer real"
+    refute response =~ "placeholder"
+  end
+
+  test "a large request body is streamed through intact", %{port: port} do
+    {:ok, socket} = :gen_tcp.connect({127, 0, 0, 1}, Proxy.port(:http), [:binary, active: false])
+    :ok = Flows.register(socket, flow(:http, port))
+    body = :crypto.strong_rand_bytes(6_000_000)
+
+    head = "POST /digest HTTP/1.1\r\nHost: x\r\nContent-Length: #{byte_size(body)}\r\n\r\n"
+    response = exchange(socket, :gen_tcp, [head, body])
+
+    assert response =~ "6000000 #{Base.encode16(:crypto.hash(:sha256, body))}"
+  end
+
+  test "an unregistered client is refused" do
+    {:ok, socket} = :gen_tcp.connect({127, 0, 0, 1}, Proxy.port(:http), [:binary, active: false])
+    assert exchange(socket, :gen_tcp, "GET / HTTP/1.1\r\nHost: example.com\r\n\r\n") =~ "HTTP/1.1 403"
+  end
+
+  test "private addresses are refused unless allowed", %{port: port} do
+    :ok = Settings.delete("allow_private_networks")
+    {:ok, socket} = :gen_tcp.connect({127, 0, 0, 1}, Proxy.port(:http), [:binary, active: false])
+    :ok = Flows.register(socket, flow(:http, port))
+    assert exchange(socket, :gen_tcp, "GET / HTTP/1.1\r\nHost: localhost\r\n\r\n") =~ "HTTP/1.1 403"
+  end
+
+  test "TLS is terminated with a certificate for the requested name, signed by the CA", %{port: port} do
+    [{:Certificate, ca_der, _}] = :public_key.pem_decode(Proxy.CA.certificate_pem())
+
+    options = [
+      :binary,
+      active: false,
+      verify: :verify_peer,
+      cacerts: [ca_der],
+      server_name_indication: ~c"some.host.example",
+      alpn_advertised_protocols: ["http/1.1"]
+    ]
+
+    {:ok, tcp} = :gen_tcp.connect({127, 0, 0, 1}, Proxy.port(:tls), [:binary, active: false])
+    :ok = Flows.register(tcp, %{flow(:http, port) | kind: :http})
+    {:ok, socket} = :ssl.connect(tcp, options, 2_000)
+
+    # Verified against our CA for a name that exists nowhere else; the
+    # flow says plain HTTP upstream, which is what the test server speaks.
+    assert exchange(socket, :ssl, "GET /secure HTTP/1.1\r\nHost: some.host.example\r\n\r\n") =~ "GET /secure"
+  end
+end

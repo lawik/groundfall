@@ -2,5 +2,6 @@
 [
   inputs: ["{mix,.formatter}.exs", "{config,lib,test}/**/*.{ex,exs}"],
   plugins: [Spark.Formatter],
-  import_deps: [:ash_sqlite, :ash, :reactor]
+  import_deps: [:ash_sqlite, :ash, :reactor, :plug],
+  line_length: 120
 ]

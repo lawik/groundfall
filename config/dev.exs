@@ -1,10 +1,10 @@
 import Config
 
-config :groundfall, Groundfall.Repo,
-  database: "../path/to/your.db",
-  show_sensitive_data_on_connection_error: true,
-  pool_size: 10
+# In development everything lives in the project, under tmp/.
+config :groundfall, home: Path.expand("../tmp/groundfall", __DIR__)
 
-config :ash,
-  policies: [show_policy_breakdowns?: true],
-  keyset_signing_secret: "n5ZQjRO39W1b5aelMU/OvwN6NEv1+Ae6xrkjRNmvz6g"
+config :groundfall, Groundfall.Repo,
+  show_sensitive_data_on_connection_error: true,
+  pool_size: 5
+
+config :ash, policies: [show_policy_breakdowns?: true]
