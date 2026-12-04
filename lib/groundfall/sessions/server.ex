@@ -5,7 +5,8 @@ defmodule Groundfall.Sessions.Server do
   Booting a session means: make its disk (a thin qcow2 layer over the
   image), its SSH keys and its seed, listen on the socket that will be
   the guest's network, start the VM, open the loopback port that leads
-  to the guest's sshd, and wait for sshd to answer. From then on this
+  to the guest's sshd, wait for sshd to answer, and on a session's
+  first boot run its template in the guest. From then on this
   process only watches for the VM going away.
 
   If the VM is already running when this process starts, which is the
@@ -26,6 +27,7 @@ defmodule Groundfall.Sessions.Server do
   alias Groundfall.Proxy.Router
   alias Groundfall.Seed
   alias Groundfall.Sessions
+  alias Groundfall.Templates
   alias Groundfall.Vmm
 
   require Logger
@@ -40,7 +42,18 @@ defmodule Groundfall.Sessions.Server do
   @doc "Waits for the session to be ready and returns its attach script."
   @spec await(GenServer.server(), timeout()) :: {:ok, Path.t()} | {:error, String.t()}
   def await(server, timeout) do
-    GenServer.call(server, :await, timeout)
+    with {:error, _message} = failed <- GenServer.call(server, :await, timeout) do
+      # A failed server lingers a moment to answer whoever else waits.
+      # Returning only once it is gone keeps a prompt retry from being
+      # answered by it with the same, now stale, failure.
+      ref = Process.monitor(server)
+
+      receive do
+        {:DOWN, ^ref, :process, _pid, _reason} -> failed
+      after
+        2_000 -> failed
+      end
+    end
   catch
     :exit, {:timeout, _call} -> {:error, "timed out waiting for the VM to boot"}
     :exit, _gone -> {:error, "the session stopped while booting; see its console.log"}
@@ -127,8 +140,9 @@ defmodule Groundfall.Sessions.Server do
          :ok <- if(adopting?, do: :ok, else: start_vm(dir, session, image)),
          {:ok, forward} <- Forward.start_link(link: link, guest_port: 22),
          port = Forward.port(forward),
-         :ok <- await_ssh(dir, port, System.monotonic_time(:millisecond) + @ssh_wait) do
-      attach = write_attach_script(dir, session.name, port)
+         :ok <- await_ssh(dir, port, System.monotonic_time(:millisecond) + @ssh_wait),
+         attach = write_attach_script(dir, session.name, port),
+         :ok <- apply_template(dir, session, attach) do
       Logger.info("#{session.name}: ready, ssh on 127.0.0.1:#{port}")
       {:ok, %{state | attach: attach}}
     end
@@ -237,6 +251,31 @@ defmodule Groundfall.Sessions.Server do
 
       {:error, _reason} ->
         false
+    end
+  end
+
+  # Runs the session's template in the guest unless it already has been
+  # (the guest keeps a marker on its disk). What it printed is kept in
+  # the session directory either way.
+  defp apply_template(_dir, %{template: nil}, _attach), do: :ok
+
+  defp apply_template(dir, session, attach) do
+    log = Path.join(dir, "template.log")
+
+    {output, status} =
+      System.cmd("sh", ["-c", ~s(exec "$0" "$1" < /dev/null), attach, Templates.apply_command()],
+        stderr_to_stdout: true
+      )
+
+    if output != "", do: File.write!(log, output)
+
+    if status == 0 do
+      :ok
+    else
+      tail = output |> String.split("\n", trim: true) |> Enum.take(-8) |> Enum.join("\n")
+
+      {:error,
+       "template #{session.template} failed with status #{status}; the session was stopped and the template runs again when it next starts. Output is in #{log}:\n#{tail}"}
     end
   end
 

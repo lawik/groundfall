@@ -28,7 +28,7 @@ completion() {
     bash)
       cat <<'GND_BASH'
 _gnd() {
-  local cur=${COMP_WORDS[COMP_CWORD]} commands="list stop rm run console config rule header mcp ca help"
+  local cur=${COMP_WORDS[COMP_CWORD]} commands="list stop rm run console config rule header template mcp ca help"
   case $COMP_CWORD in
     1) COMPREPLY=($(compgen -W "$(gnd names 2>/dev/null) $commands" -- "$cur")) ;;
     2)
@@ -47,7 +47,7 @@ GND_BASH
 _gnd() {
   local -a candidates
   case $CURRENT in
-    2) candidates=(${(f)"$(gnd names 2>/dev/null)"} list stop rm run console config rule header mcp ca help) ;;
+    2) candidates=(${(f)"$(gnd names 2>/dev/null)"} list stop rm run console config rule header template mcp ca help) ;;
     3)
       case $words[2] in
         stop | rm | run | console) candidates=(${(f)"$(gnd names 2>/dev/null)"}) ;;
@@ -70,10 +70,13 @@ GND_ZSH
 # Sends its arguments as the command line. What the service prints goes
 # to stdout, `@log` lines to stderr, and the closing instruction, `exec
 # <path>` or `exit <status>`, is left in $outcome.
+# With $file set, that file's contents are sent as one more argument.
+file=
 request() {
   count=$#
   for arg do set -- "$@" --data-urlencode "a[]=$arg"; done
   shift "$count"
+  [ -z "$file" ] || set -- "$@" --data-urlencode "a[]@$file"
 
   curl -sS -N --unix-socket "$socket" -X POST "$@" http://gnd/cli | while IFS= read -r line; do
     case $line in
@@ -103,6 +106,16 @@ if [ "${1:-}" = run ] && [ "$#" -ge 3 ]; then
   name=$2
   shift 2
   request ensure "$name"
+# `gnd template set <name> <file>`: the script is read here, since the
+# service may not be able to see the file. `-` reads standard input.
+elif [ "${1:-}" = template ] && [ "${2:-}" = set ] && [ "$#" -eq 4 ]; then
+  file=$4
+  if [ "$file" != - ] && [ ! -r "$file" ]; then
+    echo "gnd: cannot read $file" >&2
+    exit 66
+  fi
+  request template set "$3"
+  set --
 else
   request "$@"
   set --

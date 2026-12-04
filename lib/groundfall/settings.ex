@@ -15,6 +15,7 @@ defmodule Groundfall.Settings do
     disk_gb: {:integer, 40, "size a session disk can grow to, in GB"},
     image: {:string, "alpine", "guest image new sessions boot"},
     agent: {:string, "claude", "agent new sessions run"},
+    template: {:string, "default", "template new sessions are set up from"},
     tls: {:action, :mitm, "what to do with TLS connections no rule matches"},
     http: {:action, :mitm, "what to do with plain HTTP connections no rule matches"},
     other: {:action, :passthrough, "what to do with any other TCP connection no rule matches"},

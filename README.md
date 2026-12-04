@@ -92,7 +92,7 @@ up a token (below).
 ## The `gnd` command
 
 ```
-gnd [name]                     attach to a session, creating it if needed
+gnd [name] [--template <t>]    attach to a session, creating it if needed
 gnd run <name> <command...>    run a command in a session's VM
 gnd list                       sessions, most recently used first
 gnd stop <name>                shut a session's VM down, keeping its disk
@@ -101,6 +101,8 @@ gnd console <name>             the VM's serial console (Ctrl-] leaves)
 gnd config [set <key> <value> | unset <key>]
 gnd rule [set <host> mitm|passthrough|deny | rm <host>]
 gnd header [set <host> <header> <value> | rm <host> <header>]
+gnd template [show <name> | set <name> <file> | rm <name> | default <name>]
+gnd template var [set <NAME> <value> | rm <NAME>]
 gnd mcp [add <name> --url <url> [--sse] | add <name> -- <command...> | rm <name>]
 gnd ca                         path of the CA certificate guests trust
 gnd completion bash|zsh
@@ -147,6 +149,42 @@ tested but has not been tried against the real API.** A token from
 Secrets are stored in plain text in the SQLite database, in a directory
 only your user can read.
 
+### Templates
+
+A template is a shell script that sets a new session's VM up. It runs
+once, as root in the guest, the first time the VM is up, so it has the
+network (through the proxy) and can install what the session needs. The
+session opens when the script has succeeded.
+
+```sh
+gnd template                       # what there is, and which is the default
+gnd template show default          # a starting point for your own
+gnd template set rust ./rust.sh    # store one ("-" reads standard input)
+gnd my-session --template rust     # a new session from it
+gnd template default rust          # ... or every new session from it
+gnd template var set CLAUDE_MODEL opus
+```
+
+Every new session is set up from a template: the one named by the
+`template` setting unless `--template` names another, and if that
+template does not exist the session is not created. Out of the box the
+setting points at the built-in `default`, which puts Claude Code in auto
+permission mode, sets the model from `CLAUDE_MODEL` when that variable
+is set, turns auto memory off and refuses agent-to-agent messages.
+Storing a template named `default` replaces the built-in one;
+`gnd template rm default` brings it back.
+
+The script starts in the workspace with `GND_SESSION`, `GND_WORKSPACE`,
+`GND_AGENT` and `GND_TEMPLATE` in its environment, along with the
+template variables. Variables end up inside the guest, so keep secrets
+out of them and in header rules.
+
+If the script fails, the session is stopped and `gnd` prints the end of
+its output (all of it is in `<data dir>/s/<name>/template.log`). It runs
+again from the top the next time the session starts, so write it to
+survive that. A run is cut off after 14 minutes. Changing a template
+affects sessions created afterwards, never ones already set up.
+
 ### MCP servers
 
 ```sh
@@ -169,6 +207,7 @@ a header rule instead of being in the guest's config.
 | `cpus` | every host core | vCPUs per VM |
 | `memory_mb` | half the host's RAM | memory *ceiling* per VM |
 | `disk_gb` | 40 | size a session's disk can grow to |
+| `template` | default | template new sessions are set up from |
 | `tls`, `http`, `other` | mitm, mitm, passthrough | what to do when no rule matches |
 
 CPU and memory are deliberately generous. vCPUs are threads that cost
@@ -187,6 +226,9 @@ this does not cover.
   configures the network, installs the SSH keys and the CA, and writes
   the agent's files. A guest image is anything that honours that
   contract (`Groundfall.Seed`); it need not be Alpine.
+* **Template**: on the first boot, once sshd answers, the session's
+  template script is run in the guest over SSH. A marker on the
+  session's disk keeps it from running again.
 * **SSH**: the host generates both the login key and the guest's host
   key, so the first connection is verified, not trusted. The way in is a
   loopback port that the userspace stack connects to the guest's sshd.

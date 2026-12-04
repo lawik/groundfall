@@ -14,22 +14,30 @@ defmodule Groundfall.Sessions do
   alias Groundfall.Paths
   alias Groundfall.Sessions.Server
   alias Groundfall.Settings
+  alias Groundfall.Templates
   alias Groundfall.Vmm
 
   require Logger
 
   @registry Groundfall.Sessions.Registry
   @supervisor Groundfall.Sessions.Supervisor
-  @boot_timeout 150_000
+  # Long enough for a template that installs things on first boot.
+  @boot_timeout 1_020_000
 
   @doc """
   Makes sure the session `name` exists and is running, creating it and
   booting its VM as needed, and returns the path of the script that
   attaches a terminal to it. With `nil` a name is generated.
+
+  A session that has to be created is set up from the template named by
+  `:template`, or else by the `template` setting; that template has to
+  exist. Asking for a template for a session that already exists is an
+  error, since templates are only applied to new sessions.
   """
-  @spec ensure(String.t() | nil) :: {:ok, Control.Session.t(), Path.t()} | {:error, String.t()}
-  def ensure(name) do
-    with {:ok, session} <- find_or_create(name || Names.generate()),
+  @spec ensure(String.t() | nil, template: String.t()) ::
+          {:ok, Control.Session.t(), Path.t()} | {:error, String.t()}
+  def ensure(name, opts \\ []) do
+    with {:ok, session} <- find_or_create(name || Names.generate(), opts[:template]),
          {:ok, server} <- start_server(session.name),
          {:ok, attach} <- Server.await(server, @boot_timeout) do
       session = Control.update_session!(session, %{last_attached_at: DateTime.utc_now()})
@@ -37,23 +45,33 @@ defmodule Groundfall.Sessions do
     end
   end
 
-  defp find_or_create(name) do
+  defp find_or_create(name, template) do
     case Control.get_session(name) do
+      {:ok, _session} when is_binary(template) ->
+        {:error, "#{name} already exists; a template is only applied when a session is created"}
+
       {:ok, session} ->
         {:ok, session}
 
       {:error, _not_found} ->
-        attributes = %{
-          name: name,
-          agent: Settings.get(:agent),
-          image: Settings.get(:image),
-          disk_gb: Settings.get(:disk_gb)
-        }
+        create(name, template || Settings.get(:template))
+    end
+  end
 
-        case Control.create_session(attributes) do
-          {:ok, session} -> {:ok, session}
-          {:error, error} -> {:error, error_message(error)}
-        end
+  defp create(name, template) do
+    with {:ok, template} <- Templates.fetch(template) do
+      attributes = %{
+        name: name,
+        agent: Settings.get(:agent),
+        image: Settings.get(:image),
+        template: template.name,
+        disk_gb: Settings.get(:disk_gb)
+      }
+
+      case Control.create_session(attributes) do
+        {:ok, session} -> {:ok, session}
+        {:error, error} -> {:error, error_message(error)}
+      end
     end
   end
 

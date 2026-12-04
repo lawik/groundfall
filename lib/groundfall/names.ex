@@ -18,7 +18,7 @@ defmodule Groundfall.Names do
     shoal steppe tundra valley
   )
 
-  @reserved ~w(list ls stop start rm help config mcp rule header ca console completion names version status logs flows)
+  @reserved ~w(list ls stop start rm help config mcp rule header template ca console completion names version status logs flows)
 
   @doc "A random two-word name such as `dusky-moraine`."
   @spec generate() :: String.t()

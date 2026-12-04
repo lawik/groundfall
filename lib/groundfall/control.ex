@@ -1,6 +1,6 @@
 defmodule Groundfall.Control do
   @moduledoc """
-  The control plane: sessions, settings and policy, stored in SQLite.
+  The control plane: sessions, settings, templates and policy, stored in SQLite.
 
   Everything a user or another program can ask groundfall to remember is
   an Ash resource in this domain. The data plane never reads the
@@ -45,6 +45,20 @@ defmodule Groundfall.Control do
       define :list_mcp_servers, action: :read
       define :get_mcp_server, action: :read, get_by: [:name]
       define :delete_mcp_server, action: :destroy
+    end
+
+    resource Groundfall.Control.Template do
+      define :put_template, action: :put, args: [:name, :script]
+      define :list_templates, action: :read
+      define :get_template, action: :read, get_by: [:name]
+      define :delete_template, action: :destroy
+    end
+
+    resource Groundfall.Control.TemplateVar do
+      define :put_template_var, action: :put, args: [:name, :value]
+      define :list_template_vars, action: :read
+      define :get_template_var, action: :read, get_by: [:name]
+      define :delete_template_var, action: :destroy
     end
   end
 end

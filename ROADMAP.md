@@ -65,5 +65,10 @@ Roughly in the order they seem worth doing.
 * **More agents** behind `Groundfall.Agent`.
 * **JSON:API and MCP for the control plane** via `ash_json_api` and
   `ash_ai`, so an agent can manage sessions the way it can with nightsky.
-* **A web UI** with a terminal, as in skyfall.
+* **A web UI** with a terminal, as in skyfall: Phoenix LiveView over
+  the same resources, xterm.js bridged to the session's attach script.
+  Bound to loopback unless told otherwise, since the unix socket's
+  permissions are the only authorization there is today.
+* **Templates with files**, not only a script, and re-applying a
+  changed template to an existing session.
 * **Driving agents through the Claude Agent SDK** for headless runs.

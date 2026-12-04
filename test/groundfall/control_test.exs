@@ -11,6 +11,7 @@ defmodule Groundfall.ControlTest do
   alias Groundfall.Names
   alias Groundfall.Policy
   alias Groundfall.Seed
+  alias Groundfall.Sessions
   alias Groundfall.Settings
 
   setup do
@@ -19,6 +20,8 @@ defmodule Groundfall.ControlTest do
           &Control.list_header_rules!/0,
           &Control.list_mcp_servers!/0,
           &Control.list_settings!/0,
+          &Control.list_templates!/0,
+          &Control.list_template_vars!/0,
           &Control.list_sessions!/0
         ],
         record <- list.() do
@@ -164,5 +167,66 @@ defmodule Groundfall.ControlTest do
     assert {:error, "no session named ghost"} = gnd(["stop", "ghost"])
     assert {:error, "session names are" <> _rest} = gnd(["Bad_Name"])
     assert Names.valid?(Names.generate())
+  end
+
+  test "templates: a built-in default, replaced and restored, and variables" do
+    assert gnd(["template"]) =~ ~r/default\s+builtin\s+default/
+    assert gnd(["template", "show", "default"]) =~ "permissions.defaultMode"
+    assert {:error, "default is built in" <> _rest} = gnd(["template", "rm", "default"])
+
+    assert gnd(["template", "set", "default", "echo mine\n"]) =~ "default stored"
+    assert gnd(["template"]) =~ ~r/default\s+stored\s+default/
+    assert gnd(["template", "show", "default"]) == "echo mine\n"
+    assert gnd(["template", "rm", "default"]) =~ "built-in one applies again"
+    assert gnd(["template", "show", "default"]) =~ "permissions.defaultMode"
+
+    assert {:error, _invalid} = gnd(["template", "set", "Not Valid", "true"])
+    assert {:error, "no template named ghost" <> _rest} = gnd(["template", "default", "ghost"])
+    assert gnd(["template", "set", "rust", "apk add rust\n"]) =~ "rust stored"
+    assert gnd(["template", "default", "rust"]) =~ "set up from rust"
+    assert Settings.get(:template) == "rust"
+
+    assert gnd(["template", "var", "set", "CLAUDE_MODEL", "it's opus"]) =~ "CLAUDE_MODEL set"
+    assert gnd(["template", "var"]) =~ ~r/CLAUDE_MODEL\s+it's opus/
+    assert {:error, _reserved} = gnd(["template", "var", "set", "GND_SESSION", "x"])
+    assert {:error, _invalid} = gnd(["template", "var", "set", "not-a-name", "x"])
+    assert gnd(["template", "var", "rm", "CLAUDE_MODEL"]) =~ "removed"
+  end
+
+  test "templates: new sessions need theirs to exist, and carry it on the seed" do
+    assert gnd(["config", "set", "template", "ghost"]) =~ "template set"
+    assert {:error, "no template named ghost" <> _rest} = Sessions.ensure("needs-template")
+    assert {:error, _none} = Control.get_session("needs-template")
+    assert gnd(["template"]) =~ "new sessions cannot be created"
+
+    Control.put_template!("rust", "apk add rust\n")
+    Control.put_template_var!("CLAUDE_MODEL", "it's opus")
+
+    {:ok, session} =
+      Control.create_session(%{name: "seeded", agent: "claude", image: "alpine", template: "rust", disk_gb: 10})
+
+    assert {:error, "seeded already exists" <> _rest} = Sessions.ensure("seeded", template: "rust")
+    assert gnd(["list"]) =~ ~r/seeded\s+stopped\s+claude\s+rust/
+
+    path = Path.join(System.tmp_dir!(), "gnd-template-seed-#{System.unique_integer([:positive])}.tar")
+    on_exit(fn -> File.rm(path) end)
+    {:ok, agent} = Agent.fetch("claude")
+    material = %{authorized_key: "key", host_key: "host", host_public_key: "host.pub"}
+    assert :ok = Seed.write(path, session, agent, material)
+    {:ok, entries} = :erl_tar.extract(String.to_charlist(path), [:memory])
+    files = Map.new(entries, fn {name, contents} -> {to_string(name), contents} end)
+
+    assert files["template.sh"] == "apk add rust\n"
+    assert files["template.env"] =~ "GND_SESSION='seeded'\n"
+    assert files["template.env"] =~ "GND_TEMPLATE='rust'\n"
+    assert files["template.env"] =~ "CLAUDE_MODEL='it'\\''s opus'\n"
+    assert files["apply-template"] =~ "/var/lib/groundfall/template"
+
+    # Once the template is gone there is nothing to apply, and the
+    # session still boots.
+    Ash.destroy!(Control.get_template!("rust"))
+    assert :ok = Seed.write(path, session, agent, material)
+    {:ok, entries} = :erl_tar.extract(String.to_charlist(path), [:memory])
+    refute Enum.any?(entries, fn {name, _contents} -> to_string(name) == "template.sh" end)
   end
 end

@@ -3,7 +3,8 @@ defmodule Groundfall.Control.Session do
   A named agent session and the VM that belongs to it.
 
   Sessions never share a VM: the name identifies the VM, its disk, the
-  tmux session inside it and the agent conversation. `cpus` and
+  tmux session inside it and the agent conversation. `template` names
+  the template the VM is set up from the first time it boots. `cpus` and
   `memory_mb` left unset follow the settings at each boot.
   """
 
@@ -18,7 +19,7 @@ defmodule Groundfall.Control.Session do
     defaults [:read, :destroy]
 
     create :create do
-      accept [:name, :agent, :image, :cpus, :memory_mb, :disk_gb]
+      accept [:name, :agent, :image, :template, :cpus, :memory_mb, :disk_gb]
       change {Groundfall.Control.Session.AssignMac, []}
     end
 
@@ -35,6 +36,7 @@ defmodule Groundfall.Control.Session do
     attribute :name, :string, primary_key?: true, allow_nil?: false, public?: true
     attribute :agent, :string, allow_nil?: false, public?: true
     attribute :image, :string, allow_nil?: false, public?: true
+    attribute :template, :string, public?: true
     attribute :cpus, :integer, public?: true, constraints: [min: 1]
     attribute :memory_mb, :integer, public?: true, constraints: [min: 256]
     attribute :disk_gb, :integer, allow_nil?: false, public?: true, constraints: [min: 4]

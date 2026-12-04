@@ -13,12 +13,13 @@ defmodule Groundfall.Cli do
   alias Groundfall.Proxy.CA
   alias Groundfall.Sessions
   alias Groundfall.Settings
+  alias Groundfall.Templates
   alias Groundfall.Vmm
 
   @type result :: {:ok, iodata()} | {:exec, Path.t()} | {:error, String.t()}
 
   @usage """
-  usage: gnd [name]                     attach to a session, creating it if needed
+  usage: gnd [name] [--template <t>]    attach to a session, creating it if needed
          gnd run <name> <command...>    run a command in a session's VM
          gnd list                       sessions, most recently used first
          gnd stop <name>                shut a session's VM down, keeping its disk
@@ -27,6 +28,8 @@ defmodule Groundfall.Cli do
          gnd config [set <key> <value> | unset <key>]
          gnd rule [set <host> mitm|passthrough|deny | rm <host>]
          gnd header [set <host> <header> <value> | rm <host> <header>]
+         gnd template [show <name> | set <name> <file> | rm <name> | default <name>]
+         gnd template var [set <NAME> <value> | rm <NAME>]
          gnd mcp [add <name> --url <url> [--sse] | add <name> -- <command...> | rm <name>]
          gnd ca                         path of the CA certificate guests trust
          gnd completion bash|zsh
@@ -39,13 +42,16 @@ defmodule Groundfall.Cli do
   @spec run([String.t()], (String.t() -> :ok)) :: result()
   def run(args, log \\ fn _text -> :ok end)
 
-  def run([], log), do: attach(nil, log)
+  def run([], log), do: attach(nil, nil, log)
+  def run(["--template", template], log), do: attach(nil, template, log)
+  def run([name, "--template", template], log), do: named(name, template, log)
+  def run(["--template", template, name], log), do: named(name, template, log)
   def run(["help"], _log), do: {:ok, @usage}
   def run(["--help"], _log), do: {:ok, @usage}
   def run(["list"], _log), do: {:ok, list()}
   def run(["ls"], _log), do: {:ok, list()}
   def run(["names"], _log), do: {:ok, Enum.map(Sessions.list(), &[&1.name, "\n"])}
-  def run(["ensure", name], log), do: attach(name, log)
+  def run(["ensure", name], log), do: attach(name, nil, log)
   def run(["stop", name], _log), do: done(Sessions.stop(name), "stopped #{name}")
   def run(["rm", name], _log), do: done(Sessions.remove(name), "removed #{name}")
   def run(["console", name], _log), do: console(name)
@@ -54,27 +60,29 @@ defmodule Groundfall.Cli do
   def run(["rule" | rest], _log), do: rule(rest)
   def run(["header" | rest], _log), do: header(rest)
   def run(["mcp" | rest], _log), do: mcp(rest)
+  def run(["template" | rest], _log), do: template(rest)
+  def run([name], log), do: named(name, nil, log)
+  def run(_other, _log), do: {:error, "unrecognized command\n#{@usage}"}
 
-  def run([name], log) do
+  defp named(name, template, log) do
     cond do
-      Names.valid?(name) -> attach(name, log)
+      Names.valid?(name) -> attach(name, template, log)
       name in Names.reserved() -> {:error, "#{name} needs more arguments\n#{@usage}"}
       true -> {:error, "session names are lowercase letters, digits and dashes"}
     end
   end
 
-  def run(_other, _log), do: {:error, "unrecognized command\n#{@usage}"}
-
-  defp attach(name, log) do
+  defp attach(name, template, log) do
     name = name || Names.generate()
 
     case Control.get_session(name) do
       {:ok, %{status: :running}} -> :ok
       {:ok, _stopped} -> log.("gnd: starting #{name}")
-      {:error, _new} -> log.("gnd: creating session #{name}")
+      {:error, _new} -> log.("gnd: creating session #{name} from template #{template || Settings.get(:template)}")
     end
 
-    with {:ok, _session, script} <- Sessions.ensure(name), do: {:exec, script}
+    opts = if template, do: [template: template], else: []
+    with {:ok, _session, script} <- Sessions.ensure(name, opts), do: {:exec, script}
   end
 
   defp done(:ok, message), do: {:ok, [message, "\n"]}
@@ -89,6 +97,7 @@ defmodule Groundfall.Cli do
           session.name,
           Atom.to_string(session.status),
           session.agent,
+          session.template || "-",
           "#{cpus} cpu",
           "#{Float.round(memory_mb / 1024, 1)} GB",
           ago(session.last_attached_at)
@@ -97,7 +106,7 @@ defmodule Groundfall.Cli do
 
     if rows == [],
       do: "no sessions; run gnd to start one\n",
-      else: table([~w(NAME STATUS AGENT CPUS MEMORY USED) | rows])
+      else: table([~w(NAME STATUS AGENT TEMPLATE CPUS MEMORY USED) | rows])
   end
 
   defp ago(nil), do: "never"
@@ -191,6 +200,83 @@ defmodule Groundfall.Cli do
   end
 
   defp header(_other), do: {:error, "usage: gnd header [set <host> <header> <value> | rm <host> <header>]"}
+
+  ## Templates
+
+  defp template([]) do
+    default = Settings.get(:template)
+
+    rows =
+      for template <- Templates.list() do
+        [template.name, Atom.to_string(template.source), if(template.name == default, do: "default", else: "")]
+      end
+
+    missing =
+      if Enum.any?(rows, &(hd(&1) == default)),
+        do: [],
+        else: ["\nthe default template, #{default}, does not exist: new sessions cannot be created\n"]
+
+    {:ok, [table([["NAME", "SOURCE", ""] | rows]), missing]}
+  end
+
+  defp template(["show", name]) do
+    with {:ok, template} <- Templates.fetch(name), do: {:ok, template.script}
+  end
+
+  defp template(["set", name, script]) do
+    case Control.put_template(name, script) do
+      {:ok, template} -> {:ok, "#{template.name} stored; sessions created from now on get it\n"}
+      {:error, error} -> {:error, error_message(error)}
+    end
+  end
+
+  defp template(["rm", name]) do
+    case Control.get_template(name) do
+      {:ok, template} ->
+        note =
+          if Templates.builtin?(name), do: "removed #{name}; the built-in one applies again", else: "removed #{name}"
+
+        done(Control.delete_template(template), note)
+
+      {:error, _none} ->
+        if Templates.builtin?(name),
+          do: {:error, "#{name} is built in; store a template of the same name to replace it"},
+          else: {:error, "no template named #{name}"}
+    end
+  end
+
+  defp template(["default", name]) do
+    with {:ok, template} <- Templates.fetch(name),
+         do: done(Settings.put("template", template.name), "new sessions are set up from #{template.name}")
+  end
+
+  defp template(["var"]) do
+    rows = for var <- Enum.sort_by(Control.list_template_vars!(), & &1.name), do: [var.name, var.value]
+    {:ok, if(rows == [], do: "no template variables\n", else: table([~w(NAME VALUE) | rows]))}
+  end
+
+  defp template(["var", "set", name, value]) do
+    case Control.put_template_var(name, value) do
+      {:ok, var} -> {:ok, "#{var.name} set; templates see it in sessions created from now on\n"}
+      {:error, error} -> {:error, error_message(error)}
+    end
+  end
+
+  defp template(["var", "rm", name]) do
+    case Control.get_template_var(name) do
+      {:ok, var} -> done(Control.delete_template_var(var), "removed #{name}")
+      {:error, _none} -> {:error, "no template variable named #{name}"}
+    end
+  end
+
+  defp template(_other) do
+    {:error,
+     "usage: gnd template [show <name> | set <name> <file> | rm <name> | default <name>]\n" <>
+       "       gnd template var [set <NAME> <value> | rm <NAME>]"}
+  end
+
+  defp error_message(%{errors: [first | _rest]}), do: Exception.message(first)
+  defp error_message(error), do: Exception.message(error)
 
   ## MCP servers
 

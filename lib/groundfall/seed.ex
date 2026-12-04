@@ -10,7 +10,9 @@ defmodule Groundfall.Seed do
 
   Everything else is in `setup.sh`, which is generated here: network
   addresses, the SSH host key and authorized key, trust in the
-  groundfall CA, the agent's files and its start script. Since the
+  groundfall CA, the agent's files and its start script. The session's
+  template travels on the seed too, but is run later, over SSH, once
+  the guest is up (see `Groundfall.Templates`). Since the
   script is rebuilt at every boot, a restart is all it takes for a
   session to pick up changed settings.
 
@@ -22,6 +24,7 @@ defmodule Groundfall.Seed do
   alias Groundfall.Net
   alias Groundfall.Net.Packet
   alias Groundfall.Proxy.CA
+  alias Groundfall.Templates
 
   @ca_path "/usr/local/share/ca-certificates/groundfall.crt"
   @workspace "/root/workspace"
@@ -59,10 +62,23 @@ defmodule Groundfall.Seed do
         {"authorized_keys", material.authorized_key},
         {"ssh_host_ed25519_key", material.host_key},
         {"ssh_host_ed25519_key.pub", material.host_public_key}
-      ] ++ for {file, contents, _mode} <- files, do: {"files" <> file, contents}
+      ] ++
+        template_entries(session, context) ++
+        for {file, contents, _mode} <- files, do: {"files" <> file, contents}
 
     tar_entries = for {name, contents} <- entries, do: {String.to_charlist(name), IO.iodata_to_binary(contents)}
     :erl_tar.create(String.to_charlist(path), tar_entries)
+  end
+
+  # A template that has since been removed is simply not seeded: it has
+  # either been applied already or there is nothing left to apply.
+  defp template_entries(session, context) do
+    with name when is_binary(name) <- session.template,
+         {:ok, template} <- Templates.fetch(name) do
+      Templates.seed_entries(template, %{session: session.name, workspace: context.workspace, agent: session.agent})
+    else
+      _none -> []
+    end
   end
 
   defp profile(env) do
