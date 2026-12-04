@@ -47,4 +47,31 @@ config :spark,
     "Ash.Domain": [section_order: [:resources, :policies, :authorization, :domain, :execution]]
   ]
 
+# The web UI. Where it listens is decided at start from the settings
+# (see `GroundfallWeb.Access`), not here.
+config :groundfall, GroundfallWeb.Endpoint,
+  adapter: Bandit.PhoenixAdapter,
+  render_errors: [formats: [html: GroundfallWeb.ErrorHTML], layout: false],
+  pubsub_server: Groundfall.PubSub,
+  live_view: [signing_salt: "gnd-live-view"],
+  server: false
+
+config :phoenix, :json_library, Jason
+
+config :esbuild,
+  version: "0.25.4",
+  groundfall: [
+    args: ~w(js/app.js --bundle --target=es2022 --outdir=../priv/static/assets/js --alias:@=.),
+    cd: Path.expand("../assets", __DIR__),
+    env: %{"NODE_PATH" => [Path.expand("../deps", __DIR__), Mix.Project.build_path()]}
+  ]
+
+config :tailwind,
+  version: "4.3.0",
+  groundfall: [
+    args: ~w(--input=assets/css/app.css --output=priv/static/assets/css/app.css),
+    cd: Path.expand("..", __DIR__),
+    env: %{"NODE_PATH" => [Path.expand("../deps", __DIR__), Mix.Project.build_path()]}
+  ]
+
 import_config "#{config_env()}.exs"

@@ -7,7 +7,11 @@ defmodule Groundfall.Control.TemplateVar do
   `Groundfall.Control.HeaderRule`, which the guest never sees.
   """
 
-  use Ash.Resource, otp_app: :groundfall, domain: Groundfall.Control, data_layer: AshSqlite.DataLayer
+  use Ash.Resource,
+    otp_app: :groundfall,
+    domain: Groundfall.Control,
+    data_layer: AshSqlite.DataLayer,
+    simple_notifiers: [Groundfall.Control.Announcer]
 
   sqlite do
     table "template_vars"

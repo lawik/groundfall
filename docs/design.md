@@ -296,11 +296,32 @@ That last one is the natural bridge: an SDK process on the host, the
 Claude Code process in the guest over SSH, with tools and permission
 decisions answered on the host. It is on the roadmap, not built.
 
+## The web UI
+
+One service, two front ends. `gnd` and the web UI are both thin: every
+action is an Ash action in `Groundfall.Control` or a function in
+`Groundfall.Sessions`, and the UI is Phoenix LiveView over those, kept
+current by `Groundfall.Events` (an Ash notifier announces each change)
+instead of polling the database.
+
+The terminal is skyfall's: xterm.js in the page, and on the server a
+port running the session's attach script, the same script `gnd` execs,
+with a terminal forced on the far end. Nothing about a session is
+specific to how it was opened, so a browser and a shell can be attached
+to the same tmux at once.
+
+The network view comes from the data plane. The router, the proxy and
+the DNS relay each record a line in `Groundfall.Activity` when they
+decide something; it keeps the last few hundred per session in memory.
+It is there to look over an agent's shoulder, not to be an audit log.
+
+There is no login, deliberately not half of one. The listener's address
+is the access control (loopback by default), and a check of the `Host`
+header and the WebSocket origin keeps DNS rebinding from turning any
+web page into a client. See `GroundfallWeb.Access`.
+
 ## Things decided against, for now
 
-* **Phoenix.** The service has no web UI yet, so it is Bandit, Plug and
-  Ash. Everything is an Ash action, so `ash_json_api`, `ash_ai` and a
-  LiveView can be added without reshaping anything.
 * **A host tmux per VM**, as in nightsky. QEMU is daemonized with its
   console on a socket and in a log file, which leaves one less
   dependency and nothing to keep in step.

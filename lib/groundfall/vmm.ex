@@ -37,6 +37,9 @@ defmodule Groundfall.Vmm do
   @doc "Asks the guest to power off, and stops the VM regardless after `timeout` ms."
   @callback stop(dir :: Path.t(), timeout()) :: :ok
 
+  @doc "Host memory the VM currently holds, in bytes, if it runs and that can be told."
+  @callback memory_bytes(dir :: Path.t()) :: non_neg_integer() | nil
+
   @doc "The command that attaches a terminal to the VM's serial console."
   @callback console_command(dir :: Path.t()) :: String.t()
 

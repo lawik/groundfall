@@ -14,6 +14,11 @@ A session is a lightweight VM, a tmux session inside it, and an agent
 with `Ctrl-b d` and the agent keeps working; `gnd my-session` again picks
 it back up, and after the VM has been stopped, resumes the conversation.
 
+The same service has a web UI, at <http://localhost:4455> by default:
+sessions and what they take, a terminal on each, what each guest is
+doing on the network as it happens, and the templates, policy and
+settings.
+
 Groundfall is the local sibling of [nightsky](https://github.com/lawik/nightsky)
 and [skyfall](https://github.com/lawik/skyfall): one service per machine
 (laptop, desktop), no fleet, no tailnet.
@@ -71,14 +76,14 @@ Requirements on the host: Elixir 1.20+, `qemu-system-*` and `qemu-img`,
 Linux (`/dev/kvm` readable and writable by your user).
 
 ```sh
-mix setup                                   # dependencies
+mix setup                                   # dependencies, and the web UI's assets
 
 # Build the guest image (Linux, as root: apk's install scripts chroot).
 sudo priv/images/alpine/build.sh ~/.local/share/groundfall/images/alpine
 
 mix run --no-halt                           # the service
 ln -s "$PWD/priv/gnd" ~/.local/bin/gnd      # the CLI
-gnd
+gnd                                         # or open http://localhost:4455
 ```
 
 In development (`MIX_ENV=dev`) the data directory is `tmp/groundfall` in
@@ -112,6 +117,46 @@ gnd completion bash|zsh
 over a unix socket and prints the answer; to attach, it then replaces
 itself with an `ssh` into the VM. All the logic is in the service
 (`Groundfall.Cli`).
+
+## The web UI
+
+The service serves a web UI on `http://127.0.0.1:4455`. It is the same
+control plane as `gnd`, so the two can be mixed freely.
+
+* **Sessions**: every session with its state, the host memory its VM
+  holds against its ceiling, and the size of its disk; create (with a
+  template), start, stop, remove.
+* **A session's page**: the network activity of its guest as it happens
+  (each connection and what was decided for it, each relayed request and
+  its status, each refused lookup), its template's output and its serial
+  console.
+* **Terminal**: the session's tmux in the browser. It is the same tmux
+  session `gnd <name>` attaches to, so both can be open at once, and
+  opening it starts a stopped session.
+* **Templates**, **Policy** and **Settings**: everything `gnd template`,
+  `gnd rule`, `gnd header`, `gnd mcp` and `gnd config` do.
+
+**The UI has no login.** Whoever can reach its port can open a root
+shell in every session, read what guests do and change the policy, so
+where it listens is the access control:
+
+```sh
+gnd config set web_bind 100.64.0.7        # e.g. this machine's tailnet address
+gnd config set web_hosts desk.example.ts.net
+gnd config set web_port 4455
+gnd config set web false                  # no web UI at all
+```
+
+These apply when the service next starts. On the default, loopback,
+any user of the machine can open it, which the `gnd` socket does not
+allow; turn it off on a shared machine. Requests are only answered when
+they name this machine (`localhost`, one of its addresses, its host
+name, or a name in `web_hosts`), which keeps a web page from reaching
+the UI through a DNS name of its own that points at 127.0.0.1.
+
+To check in from another device, either bind it to an address on a
+private network such as a tailnet, or leave it on loopback and forward
+the port: `ssh -L 4455:localhost:4455 desk`.
 
 ### Policy
 
@@ -250,6 +295,8 @@ would stop every VM whenever the service restarts.
 
 * `<data dir>/s/<name>/console.log` is the guest's serial console;
   `/var/log/groundfall-seed.log` in the guest is the seed script's output.
+* A session's page in the web UI shows its recent connections and
+  requests; the service's log has the same lines for every session.
 * Start the service with `GROUNDFALL_PCAP=1` and every frame to and from
   each guest is written to `net.pcap` in its session directory.
 

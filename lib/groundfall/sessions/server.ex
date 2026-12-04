@@ -72,6 +72,8 @@ defmodule Groundfall.Sessions.Server do
 
   @impl true
   def handle_continue(:boot, state) do
+    Control.update_session!(Control.get_session!(state.name), %{status: :starting})
+
     case boot(state) do
       {:ok, state} ->
         Control.update_session!(Control.get_session!(state.name), %{status: :running})
@@ -295,6 +297,7 @@ defmodule Groundfall.Sessions.Server do
     fi
     tty=-T
     [ -t 0 ] && tty=-t
+    [ -n "${GND_TTY:-}" ] && tty=-tt
     exec ssh $tty -p #{port} -i '#{dir}/id_ed25519' \\
       -o IdentitiesOnly=yes -o IdentityAgent=none -o UserKnownHostsFile='#{dir}/known_hosts' \\
       -o HostKeyAlias=gnd-#{name} -o HostKeyAlgorithms=ssh-ed25519 \\

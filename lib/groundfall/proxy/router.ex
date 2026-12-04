@@ -14,6 +14,7 @@ defmodule Groundfall.Proxy.Router do
     * `:deny` resets it.
   """
 
+  alias Groundfall.Activity
   alias Groundfall.Net
   alias Groundfall.Net.Dns
   alias Groundfall.Net.Packet
@@ -29,10 +30,9 @@ defmodule Groundfall.Proxy.Router do
     flow = %{flow | host: flow.host || Dns.name_for(flow.session, flow.dst_ip)}
     action = decide(flow)
 
-    Logger.info(
-      "#{flow.session}: #{flow.kind} #{flow.host || "?"} " <>
-        "(#{Packet.format_ip(flow.dst_ip)}:#{flow.dst_port}) -> #{action}"
-    )
+    summary = "#{flow.kind} #{flow.host || "?"} (#{Packet.format_ip(flow.dst_ip)}:#{flow.dst_port})"
+    Logger.info("#{flow.session}: #{summary} -> #{action}")
+    Activity.record(flow.session, :connection, action, summary)
 
     case {action, flow.kind} do
       {:deny, _kind} -> :reject

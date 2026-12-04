@@ -6,7 +6,11 @@ defmodule Groundfall.Control.Template do
   `Groundfall.Templates` for how they are looked up and applied.
   """
 
-  use Ash.Resource, otp_app: :groundfall, domain: Groundfall.Control, data_layer: AshSqlite.DataLayer
+  use Ash.Resource,
+    otp_app: :groundfall,
+    domain: Groundfall.Control,
+    data_layer: AshSqlite.DataLayer,
+    simple_notifiers: [Groundfall.Control.Announcer]
 
   sqlite do
     table "templates"

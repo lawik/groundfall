@@ -8,7 +8,7 @@ defmodule Groundfall.Control.Setting do
     otp_app: :groundfall,
     domain: Groundfall.Control,
     data_layer: AshSqlite.DataLayer,
-    simple_notifiers: [Groundfall.Control.Reloader]
+    simple_notifiers: [Groundfall.Control.Reloader, Groundfall.Control.Announcer]
 
   sqlite do
     table "settings"

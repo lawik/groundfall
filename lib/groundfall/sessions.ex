@@ -103,6 +103,7 @@ defmodule Groundfall.Sessions do
     with {:ok, session} <- fetch(name),
          :ok <- stop(name) do
       File.rm_rf!(Paths.session(name))
+      Groundfall.Activity.forget(name)
       Control.destroy_session!(session)
       :ok
     end
@@ -130,7 +131,7 @@ defmodule Groundfall.Sessions do
   """
   @spec adopt_running() :: :ok
   def adopt_running() do
-    for session <- Control.list_sessions!(), session.status == :running do
+    for session <- Control.list_sessions!(), session.status != :stopped do
       if Vmm.impl().running?(Paths.session(session.name)) do
         Logger.info("#{session.name}: VM still running, adopting it")
         start_server(session.name)
@@ -140,6 +141,23 @@ defmodule Groundfall.Sessions do
     end
 
     :ok
+  end
+
+  @doc """
+  What the session takes on the host right now: the memory its VM holds
+  (`nil` unless it runs) and the size of its disk layer, both in bytes.
+  """
+  @spec usage(Control.Session.t()) :: %{memory_bytes: non_neg_integer() | nil, disk_bytes: non_neg_integer()}
+  def usage(session) do
+    dir = Paths.session(session.name)
+
+    disk =
+      case File.stat(Path.join(dir, "disk.qcow2")) do
+        {:ok, stat} -> stat.size
+        {:error, _none} -> 0
+      end
+
+    %{memory_bytes: if(session.status == :running, do: Vmm.impl().memory_bytes(dir)), disk_bytes: disk}
   end
 
   @doc "The vCPU count and memory ceiling (MB) a session's VM boots with."

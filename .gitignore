@@ -22,3 +22,6 @@ erl_crash.dump
 # Ignore package tarball (built via "mix hex.build").
 groundfall-*.tar
 
+
+# Built by `mix assets.build`.
+/priv/static/assets/

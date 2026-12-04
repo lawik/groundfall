@@ -20,6 +20,10 @@ defmodule Groundfall.Settings do
     http: {:action, :mitm, "what to do with plain HTTP connections no rule matches"},
     other: {:action, :passthrough, "what to do with any other TCP connection no rule matches"},
     allow_private_networks: {:boolean, false, "let passed-through connections reach private and loopback addresses"},
+    web: {:boolean, true, "serve the web UI (applies when the service starts)"},
+    web_bind: {:string, "127.0.0.1", "address the web UI listens on"},
+    web_port: {:integer, 4455, "port the web UI listens on"},
+    web_hosts: {:string, "", "extra host names the web UI answers to, comma separated"},
     claude_remote_control: {:boolean, false, "start Claude Code with --remote-control"},
     claude_oauth_token: {:secret, nil, "token from `claude setup-token`, added to API requests by the proxy"}
   }

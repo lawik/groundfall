@@ -48,9 +48,15 @@ defmodule Groundfall.Net.Dns do
       type = :inet_dns.dns_query(question, :type)
 
       cond do
-        Policy.decide(session, :dns, name, 53) == :deny -> {:ok, synthesize(message, 3)}
-        type == :aaaa -> {:ok, synthesize(message, 0)}
-        true -> relay(session, name, query)
+        Policy.decide(session, :dns, name, 53) == :deny ->
+          Groundfall.Activity.record(session, :dns, :deny, "lookup of #{name}")
+          {:ok, synthesize(message, 3)}
+
+        type == :aaaa ->
+          {:ok, synthesize(message, 0)}
+
+        true ->
+          relay(session, name, query)
       end
     else
       _undecodable -> :error

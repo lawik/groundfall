@@ -14,12 +14,15 @@ defmodule Groundfall.Application do
 
     children =
       [
+        {Phoenix.PubSub, name: Groundfall.PubSub},
+        Groundfall.Activity,
         Groundfall.Repo,
         {Ecto.Migrator, repos: [Groundfall.Repo], skip: Application.get_env(:groundfall, :skip_migrations, false)},
         %{id: :load_policy, start: {__MODULE__, :load_policy, []}, restart: :temporary},
         Groundfall.Proxy,
         {Registry, keys: :unique, name: Groundfall.Sessions.Registry},
-        {DynamicSupervisor, name: Groundfall.Sessions.Supervisor, strategy: :one_for_one}
+        {DynamicSupervisor, name: Groundfall.Sessions.Supervisor, strategy: :one_for_one},
+        %{id: GroundfallWeb.Endpoint, start: {GroundfallWeb.Access, :start_endpoint, []}, type: :supervisor}
       ] ++ service_children()
 
     Supervisor.start_link(children, strategy: :one_for_one, name: Groundfall.Supervisor)

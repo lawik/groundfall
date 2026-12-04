@@ -11,7 +11,8 @@ defmodule Groundfall.Control.McpServer do
   use Ash.Resource,
     otp_app: :groundfall,
     domain: Groundfall.Control,
-    data_layer: AshSqlite.DataLayer
+    data_layer: AshSqlite.DataLayer,
+    simple_notifiers: [Groundfall.Control.Announcer]
 
   sqlite do
     table "mcp_servers"

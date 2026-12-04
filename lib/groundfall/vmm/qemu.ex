@@ -110,6 +110,17 @@ defmodule Groundfall.Vmm.Qemu do
     end
   end
 
+  @impl true
+  def memory_bytes(dir) do
+    with pid when is_binary(pid) <- os_pid(dir),
+         {output, 0} <- System.cmd("ps", ["-o", "rss=", "-p", pid], stderr_to_stdout: true),
+         {kilobytes, _rest} <- Integer.parse(String.trim(output)) do
+      kilobytes * 1024
+    else
+      _unknown -> nil
+    end
+  end
+
   defp os_pid(dir) do
     with {:ok, contents} <- File.read(pid_file(dir)),
          pid = String.trim(contents),

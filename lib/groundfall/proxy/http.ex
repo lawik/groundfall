@@ -17,6 +17,7 @@ defmodule Groundfall.Proxy.Http do
 
   import Plug.Conn
 
+  alias Groundfall.Activity
   alias Groundfall.Policy
   alias Groundfall.Proxy.Flows
   alias Groundfall.Settings
@@ -47,6 +48,14 @@ defmodule Groundfall.Proxy.Http do
       relay(conn, flow, host)
     else
       Logger.warning("#{flow.session}: refused #{conn.method} to #{host}, a private address")
+
+      Activity.record(
+        flow.session,
+        :request,
+        403,
+        "#{conn.method} #{host}#{conn.request_path} refused: private address"
+      )
+
       send_resp(conn, 403, "groundfall: #{host} is on a private network\n")
     end
   end
@@ -84,6 +93,7 @@ defmodule Groundfall.Proxy.Http do
     case result do
       {:ok, {:sent, status}} ->
         Logger.info("#{flow.session}: #{conn.method} #{url} -> #{status}")
+        Activity.record(flow.session, :request, status, "#{conn.method} #{scheme}://#{host}#{conn.request_path}")
         conn
 
       {:ok, {:pending, _status}} ->
@@ -91,6 +101,7 @@ defmodule Groundfall.Proxy.Http do
 
       {:error, error, {:pending, _status}} ->
         Logger.warning("#{flow.session}: #{conn.method} #{url} failed: #{Exception.message(error)}")
+        Activity.record(flow.session, :request, 502, "#{conn.method} #{scheme}://#{host}#{conn.request_path} failed")
         send_resp(conn, 502, "groundfall: #{Exception.message(error)}\n")
 
       {:error, _error, {:sent, _status}} ->

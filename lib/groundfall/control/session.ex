@@ -8,7 +8,11 @@ defmodule Groundfall.Control.Session do
   `memory_mb` left unset follow the settings at each boot.
   """
 
-  use Ash.Resource, otp_app: :groundfall, domain: Groundfall.Control, data_layer: AshSqlite.DataLayer
+  use Ash.Resource,
+    otp_app: :groundfall,
+    domain: Groundfall.Control,
+    data_layer: AshSqlite.DataLayer,
+    simple_notifiers: [Groundfall.Control.Announcer]
 
   sqlite do
     table "sessions"
@@ -46,7 +50,7 @@ defmodule Groundfall.Control.Session do
       allow_nil?: false,
       default: :stopped,
       public?: true,
-      constraints: [one_of: [:stopped, :running]]
+      constraints: [one_of: [:stopped, :starting, :running]]
 
     attribute :last_attached_at, :utc_datetime, public?: true
     timestamps()
