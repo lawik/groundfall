@@ -7,6 +7,7 @@ defmodule GroundfallWeb.WebTest do
   use ExUnit.Case, async: false
 
   import Phoenix.ConnTest
+  import Plug.Conn, only: [put_req_header: 3]
   import Phoenix.LiveViewTest
 
   alias Groundfall.Activity
@@ -195,5 +196,114 @@ defmodule GroundfallWeb.WebTest do
 
     assert conn |> get("/ca.pem") |> response(200) =~ "BEGIN CERTIFICATE"
     assert conn |> get("/gnd") |> response(200) =~ "#!/bin/sh"
+  end
+
+  defp api(conn, method, path, attributes \\ nil) do
+    body = if attributes, do: Jason.encode!(%{data: %{attributes: attributes}})
+
+    conn
+    |> put_req_header("accept", "application/vnd.api+json")
+    |> put_req_header("content-type", "application/vnd.api+json")
+    |> dispatch(@endpoint, method, "/api/json" <> path, body)
+  end
+
+  test "JSON:API: sessions, their lifecycle routes and activity", %{conn: conn} do
+    session("api-a")
+
+    assert %{"data" => [%{"id" => "api-a", "attributes" => %{"status" => "stopped", "template" => "default"}}]} =
+             conn |> api(:get, "/sessions") |> json_response(200)
+
+    assert %{"data" => %{"id" => "api-a"}} = conn |> api(:get, "/sessions/api-a") |> json_response(200)
+
+    # Refused before anything is created: the template does not exist.
+    assert %{"errors" => [%{"detail" => detail}]} =
+             conn |> api(:post, "/sessions/launch", %{name: "api-b", template: "ghost"}) |> json_response(400)
+
+    assert detail =~ "no template named ghost"
+    assert {:error, _none} = Control.get_session("api-b")
+
+    assert %{"errors" => [_invalid]} =
+             conn |> api(:post, "/sessions/launch", %{name: "Not Valid"}) |> json_response(400)
+
+    # Stopping what is stopped is fine, and it stays listed.
+    assert %{"name" => "api-a", "status" => "stopped"} =
+             conn |> api(:post, "/sessions/api-a/stop") |> json_response(201)
+
+    assert %{"errors" => [_none]} = conn |> api(:post, "/sessions/ghost/stop") |> json_response(400)
+
+    Activity.record("api-a", :connection, :deny, "tls blocked.example (203.0.113.9:443)")
+    _synced = :sys.get_state(Activity)
+
+    assert [%{"kind" => "connection", "outcome" => "deny", "summary" => "tls blocked.example" <> _rest}] =
+             conn |> api(:get, "/sessions/api-a/activity") |> json_response(200)
+
+    assert conn |> api(:post, "/sessions/api-a/remove") |> response(201)
+    assert {:error, _gone} = Control.get_session("api-a")
+    assert Activity.recent("api-a") == []
+  end
+
+  test "JSON:API: policy and templates, without giving secrets back", %{conn: conn} do
+    assert conn |> api(:post, "/rules", %{host: "*.tracker.example", action: "deny"}) |> json_response(201)
+    assert Policy.decide(nil, :tls, "a.tracker.example", 443) == :deny
+    assert %{"data" => [%{"id" => "*.tracker.example"}]} = conn |> api(:get, "/rules") |> json_response(200)
+    assert conn |> api(:delete, "/rules/" <> URI.encode("*.tracker.example", &URI.char_unreserved?/1)) |> response(200)
+    assert Control.list_rules!() == []
+
+    assert conn
+           |> api(:post, "/header_rules", %{host: "api.example.com", header: "authorization", value: "Bearer s3cret"})
+           |> json_response(201)
+
+    assert {"authorization", "Bearer s3cret"} in Policy.apply_headers([], nil, "api.example.com")
+    listing = conn |> api(:get, "/header_rules?fields[header_rule]=host,header") |> response(200)
+    refute listing =~ "s3cret"
+    refute conn |> api(:get, "/header_rules") |> response(200) =~ "s3cret"
+    assert conn |> api(:get, "/header_rules?fields[header_rule]=value") |> response(400)
+
+    assert conn |> api(:post, "/templates", %{name: "rust", script: "apk add rust\n"}) |> json_response(201)
+    available = conn |> api(:get, "/templates/available") |> json_response(200)
+    assert %{"source" => "builtin", "default" => true} = Enum.find(available, &(&1["name"] == "default"))
+    assert %{"source" => "stored", "script" => "apk add rust\n"} = Enum.find(available, &(&1["name"] == "rust"))
+
+    assert %{"paths" => paths} =
+             conn |> get("/api/json/open_api") |> response(200) |> Jason.decode!()
+
+    assert Map.has_key?(paths, "/api/json/sessions/launch")
+  end
+
+  defp mcp(conn, method, params) do
+    conn
+    |> put_req_header("accept", "application/json, text/event-stream")
+    |> put_req_header("content-type", "application/json")
+    |> post("/mcp", Jason.encode!(%{jsonrpc: "2.0", id: 1, method: method, params: params}))
+    |> json_response(200)
+  end
+
+  test "MCP: the control plane as tools", %{conn: conn} do
+    session("mcp-a")
+    assert %{"result" => %{"tools" => tools}} = mcp(conn, "tools/list", %{})
+    names = Enum.map(tools, & &1["name"])
+
+    for tool <- ~w(list_sessions launch_session start_session stop_session remove_session session_activity
+                   list_templates put_template put_rule) do
+      assert tool in names
+    end
+
+    # Tools that act on one record say that naming it is required.
+    assert "name" in Enum.find(tools, &(&1["name"] == "delete_template"))["inputSchema"]["required"]
+    assert "host" in Enum.find(tools, &(&1["name"] == "delete_rule"))["inputSchema"]["required"]
+
+    assert %{"result" => %{"content" => [%{"text" => text}]}} =
+             mcp(conn, "tools/call", %{name: "list_sessions", arguments: %{}})
+
+    assert text =~ "mcp-a"
+
+    assert %{"result" => %{"content" => [%{"text" => text}]}} =
+             mcp(conn, "tools/call", %{
+               name: "put_rule",
+               arguments: %{input: %{host: "blocked.example", action: "deny"}}
+             })
+
+    assert text =~ "blocked.example"
+    assert Policy.decide(nil, :tls, "blocked.example", 443) == :deny
   end
 end

@@ -153,11 +153,14 @@ defmodule Groundfall.Cli do
     {:ok, table([["SETTING", "VALUE", "", ""] | rows])}
   end
 
-  defp config(["set", key, value]),
-    do: done(Settings.put(key, value), "#{key} set; sessions pick it up when they next start")
+  defp config(["set", key, value]), do: done(Settings.put(key, value), "#{key} set; #{takes_effect(key)}")
 
   defp config(["unset", key]), do: done(Settings.delete(key), "#{key} back to its default")
   defp config(_other), do: {:error, "usage: gnd config [set <key> <value> | unset <key>]"}
+
+  defp takes_effect("web" <> _rest), do: "the web UI picks it up when the service next starts"
+  defp takes_effect(key) when key in ~w(tls http other allow_private_networks), do: "it applies to new connections"
+  defp takes_effect(_key), do: "sessions pick it up when they next start"
 
   ## Policy
 

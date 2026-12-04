@@ -37,10 +37,15 @@ defmodule Groundfall.Sessions do
   @spec ensure(String.t() | nil, template: String.t()) ::
           {:ok, Control.Session.t(), Path.t()} | {:error, String.t()}
   def ensure(name, opts \\ []) do
-    with {:ok, session} <- find_or_create(name || Names.generate(), opts[:template]),
-         {:ok, server} <- start_server(session.name),
+    with {:ok, session} <- find_or_create(name || Names.generate(), opts[:template]), do: boot(session)
+  end
+
+  @doc "Boots `session`'s VM unless it runs already, and waits until it is ready."
+  @spec boot(Control.Session.t()) :: {:ok, Control.Session.t(), Path.t()} | {:error, String.t()}
+  def boot(session) do
+    with {:ok, server} <- start_server(session.name),
          {:ok, attach} <- Server.await(server, @boot_timeout) do
-      session = Control.update_session!(session, %{last_attached_at: DateTime.utc_now()})
+      session = Control.update_session!(Control.get_session!(session.name), %{last_attached_at: DateTime.utc_now()})
       {:ok, session, attach}
     end
   end
@@ -100,13 +105,24 @@ defmodule Groundfall.Sessions do
   @doc "Stops the session and deletes it, disk included."
   @spec remove(String.t()) :: :ok | {:error, String.t()}
   def remove(name) do
-    with {:ok, session} <- fetch(name),
-         :ok <- stop(name) do
-      File.rm_rf!(Paths.session(name))
-      Groundfall.Activity.forget(name)
+    with {:ok, session} <- fetch(name) do
+      discard(name)
       Control.destroy_session!(session)
       :ok
     end
+  end
+
+  @doc "Stops the VM of the session `name` and deletes everything it has on the host but its record."
+  @spec discard(String.t()) :: :ok
+  def discard(name) do
+    case Registry.lookup(@registry, name) do
+      [{pid, _value}] -> Server.stop(pid)
+      [] -> Vmm.impl().stop(Paths.session(name), 15_000)
+    end
+
+    File.rm_rf!(Paths.session(name))
+    Groundfall.Activity.forget(name)
+    :ok
   end
 
   @doc "The session named `name`."

@@ -31,6 +31,29 @@ defmodule Groundfall.Net do
   def private?(<<0, _::24>>), do: true
   def private?(_public), do: false
 
+  @doc """
+  Whether `address` and `port` are where this service's own web UI and
+  API listen. Guests are never let through to it, whatever the policy
+  says: it has no login, and from there a guest could open a shell in
+  every other session and rewrite the rules that confine it.
+  """
+  @spec control_plane?(<<_::32>> | :inet.ip4_address(), :inet.port_number()) :: boolean()
+  def control_plane?(<<a, b, c, d>>, port), do: control_plane?({a, b, c, d}, port)
+
+  def control_plane?(address, port) do
+    port == Groundfall.Settings.get(:web_port) and (match?({127, _, _, _}, address) or host_address?(address))
+  end
+
+  defp host_address?(address) do
+    case :inet.getifaddrs() do
+      {:ok, interfaces} ->
+        Enum.any?(interfaces, fn {_name, options} -> address in Keyword.get_values(options, :addr) end)
+
+      {:error, _reason} ->
+        true
+    end
+  end
+
   @doc "The link MTU."
   @spec mtu() :: pos_integer()
   def mtu(), do: 1500

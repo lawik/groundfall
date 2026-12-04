@@ -11,11 +11,29 @@ defmodule Groundfall.Control.TemplateVar do
     otp_app: :groundfall,
     domain: Groundfall.Control,
     data_layer: AshSqlite.DataLayer,
-    simple_notifiers: [Groundfall.Control.Announcer]
+    simple_notifiers: [Groundfall.Control.Announcer],
+    extensions: [AshJsonApi.Resource]
 
   sqlite do
     table "template_vars"
     repo Groundfall.Repo
+  end
+
+  json_api do
+    type "template_var"
+
+    primary_key do
+      keys([:name])
+      delimiter "|"
+    end
+
+    routes do
+      base("/template_vars")
+
+      index :read
+      post(:put)
+      delete :destroy, path_param_is_composite_key: :id
+    end
   end
 
   actions do

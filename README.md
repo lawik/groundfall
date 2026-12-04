@@ -158,6 +158,44 @@ To check in from another device, either bind it to an address on a
 private network such as a tailnet, or leave it on loopback and forward
 the port: `ssh -L 4455:localhost:4455 desk`.
 
+## The API and MCP endpoint
+
+The web listener also serves the control plane to programs, with the
+same access rule as the pages: whoever can reach the port may use it.
+
+* **MCP** at `http://localhost:4455/mcp` (streamable HTTP), so an agent
+  can run sessions: `list_sessions`, `launch_session`, `start_session`,
+  `stop_session`, `remove_session`, `session_activity`,
+  `list_templates`, `put_template`, `delete_template`, `list_rules`,
+  `put_rule`, `delete_rule`.
+
+  ```sh
+  claude mcp add --transport http groundfall http://localhost:4455/mcp
+  ```
+
+* **JSON:API** under `/api/json`, described by OpenAPI at
+  `/api/json/open_api` with a browsable copy at `/api/json/swaggerui`.
+
+  ```sh
+  api=http://localhost:4455/api/json
+  json='content-type: application/vnd.api+json'
+  curl -H "$json" -d '{"data":{"attributes":{"name":"work","template":"default"}}}' $api/sessions/launch
+  curl $api/sessions
+  curl "$api/sessions/work/activity?limit=20"
+  curl -X POST -H "$json" $api/sessions/work/stop      # also /start and /remove
+  curl -H "$json" -d '{"data":{"attributes":{"host":"*.example.com","action":"deny"}}}' $api/rules
+  ```
+
+  `launch` and `start` answer when the VM is ready. Rules, proxy
+  headers, MCP servers, templates and template variables are plain
+  resources (`/rules`, `/header_rules`, `/mcp_servers`, `/templates`,
+  `/template_vars`); a proxy header's value can be written but is never
+  given back.
+
+Guests cannot reach any of it: connections from a VM to the web
+listener are refused by the data plane whatever the policy says, even
+with `allow_private_networks` on.
+
 ### Policy
 
 ```sh

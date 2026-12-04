@@ -9,11 +9,29 @@ defmodule Groundfall.Control.Rule do
     otp_app: :groundfall,
     domain: Groundfall.Control,
     data_layer: AshSqlite.DataLayer,
-    simple_notifiers: [Groundfall.Control.Reloader, Groundfall.Control.Announcer]
+    simple_notifiers: [Groundfall.Control.Reloader, Groundfall.Control.Announcer],
+    extensions: [AshJsonApi.Resource]
 
   sqlite do
     table "rules"
     repo Groundfall.Repo
+  end
+
+  json_api do
+    type "rule"
+
+    primary_key do
+      keys([:host])
+      delimiter "|"
+    end
+
+    routes do
+      base("/rules")
+
+      index :read
+      post(:put)
+      delete :destroy, path_param_is_composite_key: :id
+    end
   end
 
   actions do

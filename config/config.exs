@@ -58,6 +58,14 @@ config :groundfall, GroundfallWeb.Endpoint,
 
 config :phoenix, :json_library, Jason
 
+config :mime,
+  extensions: %{"json" => "application/vnd.api+json"},
+  types: %{"application/vnd.api+json" => ["json"]}
+
+config :ash_json_api,
+  show_public_calculations_when_loaded?: false,
+  authorize_update_destroy_with_error?: true
+
 config :esbuild,
   version: "0.25.4",
   groundfall: [

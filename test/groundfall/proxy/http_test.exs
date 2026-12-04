@@ -124,6 +124,21 @@ defmodule Groundfall.Proxy.HttpTest do
     assert exchange(socket, :gen_tcp, "GET / HTTP/1.1\r\nHost: localhost\r\n\r\n") =~ "HTTP/1.1 403"
   end
 
+  test "the service's own web UI and API are refused even when private networks are allowed", %{port: port} do
+    # The upstream stands in for the web listener by being on its port.
+    :ok = Settings.put("web_port", Integer.to_string(port))
+    assert Groundfall.Net.control_plane?(<<127, 0, 0, 1>>, port)
+    refute Groundfall.Net.control_plane?(<<127, 0, 0, 1>>, port + 1)
+    refute Groundfall.Net.control_plane?(<<203, 0, 113, 5>>, port)
+
+    {:ok, socket} = :gen_tcp.connect({127, 0, 0, 1}, Proxy.port(:http), [:binary, active: false])
+    :ok = Flows.register(socket, flow(:http, port))
+    assert exchange(socket, :gen_tcp, "GET /api/json/sessions HTTP/1.1\r\nHost: localhost\r\n\r\n") =~ "HTTP/1.1 403"
+
+    route = Groundfall.Proxy.Router.route(%{flow(:unknown, port) | host: nil})
+    assert route == :reject
+  end
+
   test "TLS is terminated with a certificate for the requested name, signed by the CA", %{port: port} do
     [{:Certificate, ca_der, _}] = :public_key.pem_decode(Proxy.CA.certificate_pem())
 

@@ -52,6 +52,9 @@ defmodule Groundfall.MixProject do
       {:sourceror, "~> 1.8", only: [:dev, :test]},
       {:ash_sqlite, "~> 0.3"},
       {:ash, "~> 3.0"},
+      {:ash_json_api, "~> 1.0"},
+      {:open_api_spex, "~> 3.0"},
+      {:ash_ai, "~> 1.4"},
       {:igniter, "~> 0.6", only: [:dev, :test]}
     ]
   end

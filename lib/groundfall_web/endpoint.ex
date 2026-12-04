@@ -12,7 +12,11 @@ defmodule GroundfallWeb.Endpoint do
 
   plug Plug.Static, at: "/", from: :groundfall, gzip: false, only: GroundfallWeb.static_paths()
 
-  plug Plug.Parsers, parsers: [:urlencoded, :multipart], pass: ["*/*"]
+  plug Plug.Parsers,
+    parsers: [:urlencoded, :multipart, :json, AshJsonApi.Plug.Parser],
+    pass: ["*/*"],
+    json_decoder: Jason
+
   plug Plug.MethodOverride
   plug Plug.Head
   plug Plug.Session, @session_options

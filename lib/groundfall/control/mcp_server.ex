@@ -12,11 +12,29 @@ defmodule Groundfall.Control.McpServer do
     otp_app: :groundfall,
     domain: Groundfall.Control,
     data_layer: AshSqlite.DataLayer,
-    simple_notifiers: [Groundfall.Control.Announcer]
+    simple_notifiers: [Groundfall.Control.Announcer],
+    extensions: [AshJsonApi.Resource]
 
   sqlite do
     table "mcp_servers"
     repo Groundfall.Repo
+  end
+
+  json_api do
+    type "mcp_server"
+
+    primary_key do
+      keys([:name])
+      delimiter "|"
+    end
+
+    routes do
+      base("/mcp_servers")
+
+      index :read
+      post(:put)
+      delete :destroy, path_param_is_composite_key: :id
+    end
   end
 
   actions do

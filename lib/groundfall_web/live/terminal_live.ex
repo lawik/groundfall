@@ -21,6 +21,7 @@ defmodule GroundfallWeb.TerminalLive do
          socket
          |> assign(:page_title, name)
          |> assign(:name, session.name)
+         |> assign(:id, "t#{System.unique_integer([:positive])}-#{System.os_time(:millisecond)}")
          |> assign(:state, :waiting)
          |> assign(:size, nil)
          |> assign(:attach, nil)
@@ -52,9 +53,7 @@ defmodule GroundfallWeb.TerminalLive do
   end
 
   def handle_event("resize", %{"cols" => cols, "rows" => rows}, socket) when is_integer(cols) and is_integer(rows) do
-    # The pty keeps the size it was opened with, but tmux can be told
-    # to lay the window out again for the new one.
-    if socket.assigns.bridge, do: Terminal.resize(socket.assigns.attach, socket.assigns.name, cols, rows)
+    if socket.assigns.bridge, do: Terminal.resize(socket.assigns.bridge, cols, rows)
     {:noreply, assign(socket, :size, {cols, rows})}
   end
 
@@ -67,7 +66,7 @@ defmodule GroundfallWeb.TerminalLive do
   def handle_async(:ensure, {:ok, {:ok, _session, attach}}, socket) do
     {cols, rows} = socket.assigns.size
 
-    case Terminal.start(attach: attach, session: socket.assigns.name, cols: cols, rows: rows) do
+    case Terminal.start(attach: attach, session: socket.assigns.name, id: socket.assigns.id, cols: cols, rows: rows) do
       {:ok, bridge} ->
         {:noreply, socket |> assign(:state, :connected) |> assign(:attach, attach) |> assign(:bridge, bridge)}
 

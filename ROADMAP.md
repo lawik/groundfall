@@ -63,10 +63,8 @@ Roughly in the order they seem worth doing.
 ## Agents and control
 
 * **More agents** behind `Groundfall.Agent`.
-* **JSON:API and MCP for the control plane** via `ash_json_api` and
-  `ash_ai`, so an agent can manage sessions the way it can with nightsky.
-* **A login for the web UI**, so it can listen somewhere less private
-  than loopback or a tailnet.
+* **A login for the web UI and API**, so they can listen somewhere less
+  private than loopback or a tailnet.
 * **More in the web UI**: request and response bodies for intercepted
   traffic, per-session rules, and holding a request for approval.
 * **Templates with files**, not only a script, and re-applying a

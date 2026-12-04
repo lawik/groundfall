@@ -315,6 +315,13 @@ the DNS relay each record a line in `Groundfall.Activity` when they
 decide something; it keeps the last few hundred per session in memory.
 It is there to look over an agent's shoulder, not to be an audit log.
 
+The same actions are served to programs: JSON:API through
+`ash_json_api` and an MCP endpoint through `ash_ai`, both on the web
+listener. Starting, stopping and removing a session are generic
+actions, not updates and destroys, because they take as long as the VM
+does while the session's own process writes to its record; an update
+would hold a write to SQLite open around all of that.
+
 There is no login, deliberately not half of one. The listener's address
 is the access control (loopback by default), and a check of the `Host`
 header and the WebSocket origin keeps DNS rebinding from turning any

@@ -47,6 +47,7 @@ defmodule Groundfall.Proxy.Router do
 
     cond do
       flow.dst_ip == Net.gateway_ip() -> :deny
+      Net.control_plane?(flow.dst_ip, flow.dst_port) -> :deny
       # Passed through, a guest could otherwise talk to the host's
       # loopback services and to everything on its local network.
       action == :passthrough and Net.private?(flow.dst_ip) and not Settings.get(:allow_private_networks) -> :deny

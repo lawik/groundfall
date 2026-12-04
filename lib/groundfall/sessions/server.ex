@@ -144,6 +144,7 @@ defmodule Groundfall.Sessions.Server do
          port = Forward.port(forward),
          :ok <- await_ssh(dir, port, System.monotonic_time(:millisecond) + @ssh_wait),
          attach = write_attach_script(dir, session.name, port),
+         :ok <- detach_stale_terminals(adopting?, attach),
          :ok <- apply_template(dir, session, attach) do
       Logger.info("#{session.name}: ready, ssh on 127.0.0.1:#{port}")
       {:ok, %{state | attach: attach}}
@@ -264,10 +265,7 @@ defmodule Groundfall.Sessions.Server do
   defp apply_template(dir, session, attach) do
     log = Path.join(dir, "template.log")
 
-    {output, status} =
-      System.cmd("sh", ["-c", ~s(exec "$0" "$1" < /dev/null), attach, Templates.apply_command()],
-        stderr_to_stdout: true
-      )
+    {output, status} = in_guest(attach, Templates.apply_command())
 
     if output != "", do: File.write!(log, output)
 
@@ -280,6 +278,16 @@ defmodule Groundfall.Sessions.Server do
        "template #{session.template} failed with status #{status}; the session was stopped and the template runs again when it next starts. Output is in #{log}:\n#{tail}"}
     end
   end
+
+  defp detach_stale_terminals(false, _attach), do: :ok
+
+  defp detach_stale_terminals(true, attach) do
+    in_guest(attach, Groundfall.Terminal.cleanup_command())
+    :ok
+  end
+
+  defp in_guest(attach, command),
+    do: System.cmd("sh", ["-c", ~s(exec "$0" "$1" < /dev/null), attach, command], stderr_to_stdout: true)
 
   # `gnd` execs this script. With no arguments it attaches to the
   # session's tmux, starting the agent in it if it is not there; with

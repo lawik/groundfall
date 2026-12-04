@@ -44,7 +44,7 @@ defmodule Groundfall.Proxy.Http do
   defp forward(conn, flow) do
     host = flow.host || conn.host
 
-    if reachable?(host) do
+    if reachable?(host, flow.dst_port) do
       relay(conn, flow, host)
     else
       Logger.warning("#{flow.session}: refused #{conn.method} to #{host}, a private address")
@@ -64,12 +64,17 @@ defmodule Groundfall.Proxy.Http do
   # host: without this check `Host: localhost` would be a way into the
   # host's own services. The name is resolved again when connecting, so
   # a resolver that changes its answer in between can still get past.
-  defp reachable?(host) do
-    Settings.get(:allow_private_networks) or
-      case :inet.getaddr(String.to_charlist(host), :inet) do
-        {:ok, address} -> not Groundfall.Net.private?(address)
-        {:error, _unresolvable} -> true
-      end
+  # The service's own web UI and API stay out of reach even when
+  # private networks are allowed.
+  defp reachable?(host, port) do
+    case :inet.getaddr(String.to_charlist(host), :inet) do
+      {:ok, address} ->
+        not Groundfall.Net.control_plane?(address, port) and
+          (Settings.get(:allow_private_networks) or not Groundfall.Net.private?(address))
+
+      {:error, _unresolvable} ->
+        true
+    end
   end
 
   defp relay(conn, flow, host) do
