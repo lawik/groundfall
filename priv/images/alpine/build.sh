@@ -5,8 +5,9 @@
 #   sudo priv/images/alpine/build.sh ~/.local/share/groundfall/images/alpine
 #
 # Needs Linux, root (apk's triggers chroot into the tree), curl, tar and
-# mke2fs. It only builds for the architecture it runs on. macOS hosts
-# need a prebuilt image, or to run this inside a Linux VM.
+# mke2fs. It only builds for the architecture it runs on. Without root,
+# or on macOS, use build-in-vm.sh, which runs this script in a
+# throwaway VM.
 #
 # Environment:
 #   ALPINE_BRANCH   release branch (default latest-stable)
@@ -22,6 +23,13 @@ mirror=${ALPINE_MIRROR:-https://dl-cdn.alpinelinux.org/alpine}
 agents=${GND_AGENTS-claude}
 size_mb=${GND_ROOTFS_MB:-3072}
 arch=$(uname -m)
+
+# The serial port QEMU gives the guest: a PL011 on ARM's virt machine, a
+# 16550 on x86.
+case $arch in
+  aarch64) tty=ttyAMA0 ;;
+  *) tty=ttyS0 ;;
+esac
 
 [ "$(id -u)" = 0 ] || { echo "build.sh: must run as root" >&2; exit 1; }
 
@@ -80,8 +88,8 @@ cat > "$root/usr/local/bin/gnd-autologin" <<'LOGIN'
 exec /bin/login -f root
 LOGIN
 chmod +x "$root/usr/local/bin/gnd-autologin"
-sed -i '/^tty[0-9]/d; /ttyS0/d' "$root/etc/inittab"
-echo 'ttyS0::respawn:/sbin/getty -n -l /usr/local/bin/gnd-autologin 115200 ttyS0 vt100' >> "$root/etc/inittab"
+sed -i "/^tty[0-9]/d; /ttyS0/d; /$tty/d" "$root/etc/inittab"
+echo "$tty::respawn:/sbin/getty -n -l /usr/local/bin/gnd-autologin 115200 $tty vt100" >> "$root/etc/inittab"
 
 cat > "$root/etc/ssh/sshd_config.d/groundfall.conf" <<'SSHD'
 PermitRootLogin prohibit-password
@@ -137,8 +145,11 @@ for agent in $agents; do
       chroot "$root" /bin/bash -c 'curl -fsSL https://claude.ai/install.sh | bash' ||
         echo "build.sh: Claude Code install failed, image built without it" >&2
       # The installer puts the launcher in ~/.local/bin, which is not on
-      # the PATH of a non-login ssh command.
-      [ -e "$root/root/.local/bin/claude" ] && ln -sf /root/.local/bin/claude "$root/usr/local/bin/claude"
+      # the PATH of a non-login ssh command. The launcher is an absolute
+      # symlink, so it is only resolvable inside the tree.
+      if chroot "$root" /bin/sh -c 'test -e /root/.local/bin/claude'; then
+        ln -sf /root/.local/bin/claude "$root/usr/local/bin/claude"
+      fi
       ;;
     *) echo "build.sh: unknown agent $agent" >&2; exit 1 ;;
   esac
@@ -162,7 +173,7 @@ cat > "$out/image.json" <<JSON
   "initrd": "initramfs",
   "rootfs": "rootfs.raw",
   "rootfs_format": "raw",
-  "cmdline": "root=/dev/vda rootfstype=ext4 rw modules=virtio_pci,virtio_blk,ext4 console=ttyS0 quiet",
+  "cmdline": "root=/dev/vda rootfstype=ext4 rw modules=virtio_pci,virtio_blk,ext4 console=$tty quiet",
   "agents": "$agents"
 }
 JSON
