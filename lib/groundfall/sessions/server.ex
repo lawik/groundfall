@@ -306,6 +306,18 @@ defmodule Groundfall.Sessions.Server do
     tty=-T
     [ -t 0 ] && tty=-t
     [ -n "${GND_TTY:-}" ] && tty=-tt
+    # The guest may have no terminfo for the local terminal (Ghostty's
+    # xterm-ghostty, say), and tmux will not start without it. It falls
+    # back to the name without xterm- (ncurses has ghostty and kitty),
+    # then to xterm-256color.
+    if [ "$tty" != -T ]; then
+      set -- 'for t in "$TERM" "${TERM#xterm-}" xterm-256color; do
+        for d in ~/.terminfo /etc/terminfo /usr/share/terminfo /lib/terminfo; do
+          [ -f "$d/${t%"${t#?}"}/$t" ] && break 2
+        done
+      done
+      TERM=$t; export TERM;' "$@"
+    fi
     exec ssh $tty -p #{port} -i '#{dir}/id_ed25519' \\
       -o IdentitiesOnly=yes -o IdentityAgent=none -o UserKnownHostsFile='#{dir}/known_hosts' \\
       -o HostKeyAlias=gnd-#{name} -o HostKeyAlgorithms=ssh-ed25519 \\
