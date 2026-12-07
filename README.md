@@ -23,8 +23,9 @@ Groundfall is the local sibling of [nightsky](https://github.com/lawik/nightsky)
 and [skyfall](https://github.com/lawik/skyfall): one service per machine
 (laptop, desktop), no fleet, no tailnet.
 
-**Status: early.** It works end to end on Linux with KVM, which is the
-only place it has been run. See [Limitations](#limitations).
+**Status: early.** It works end to end on Linux x86_64 with KVM and on
+macOS on Apple Silicon with HVF, which are the only places it has been
+run. See [Limitations](#limitations).
 
 ## What makes it different
 
@@ -73,18 +74,25 @@ What this is for:
 
 Requirements on the host: Elixir 1.20+, `qemu-system-*` and `qemu-img`,
 `ssh` and `ssh-keygen`, `curl`, and `socat` for `gnd console`. KVM on
-Linux (`/dev/kvm` readable and writable by your user).
+Linux (`/dev/kvm` readable and writable by your user). On macOS,
+`brew install qemu socat` covers it; HVF needs nothing set up.
 
 ```sh
 mix setup                                   # dependencies, and the web UI's assets
 
-# Build the guest image (Linux, as root: apk's install scripts chroot).
+# Build the guest image. On macOS, or on Linux without root, in a VM:
+priv/images/alpine/build-in-vm.sh ~/.local/share/groundfall/images/alpine
+# ... or on Linux as root (apk's install scripts chroot):
 sudo priv/images/alpine/build.sh ~/.local/share/groundfall/images/alpine
 
 mix run --no-halt                           # the service
 ln -s "$PWD/priv/gnd" ~/.local/bin/gnd      # the CLI
 gnd                                         # or open http://localhost:4455
 ```
+
+`build-in-vm.sh` boots a throwaway Alpine VM from Alpine's netboot
+files and runs `build.sh` in it, which takes a minute or two. Either
+way the image is for the host's own architecture.
 
 In development (`MIX_ENV=dev`) the data directory is `tmp/groundfall` in
 the project, so build the image into `tmp/groundfall/images/alpine` and
@@ -300,6 +308,11 @@ filled and freed 3 GB went from 1.2 GB resident to 4.1 GB and back to
 1.2 GB within seconds). See [docs/design.md](docs/design.md) for what
 this does not cover.
 
+**On macOS memory is not handed back.** A VM holds on to the most it
+has used until it stops (measured, see the design notes). On a Mac that
+will run several busy sessions, lower the ceiling:
+`gnd config set memory_mb 8192`.
+
 ## How a session is put together
 
 * **Disk**: a thin qcow2 layer over the image's root filesystem, in
@@ -324,10 +337,76 @@ The data directory is `$GROUNDFALL_HOME`, else
 
 ## Running it as a service
 
-Not packaged yet. A release (`MIX_ENV=prod mix release`) under a systemd
-user unit should work but is untested. If you write the unit, set
-`KillMode=process`: QEMU stays in the unit's cgroup, and the default
-would stop every VM whenever the service restarts.
+Not packaged yet. Build a release where it can stay:
+
+```sh
+mix setup                                       # if not done: the web UI's assets
+MIX_ENV=prod mix release --path ~/.local/lib/groundfall
+```
+
+It uses the default data directory, `~/.local/share/groundfall`, which
+is where `gnd` looks too.
+
+**macOS**: a launchd agent, started at login and restarted if it exits.
+
+```sh
+cat > ~/Library/LaunchAgents/groundfall.plist <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>groundfall</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>$HOME/.local/lib/groundfall/bin/groundfall</string>
+    <string>start</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+    <key>LANG</key>
+    <string>en_US.UTF-8</string>
+    <key>RELEASE_DISTRIBUTION</key>
+    <string>none</string>
+  </dict>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>ProcessType</key>
+  <string>Interactive</string>
+  <key>AbandonProcessGroup</key>
+  <true/>
+  <key>StandardOutPath</key>
+  <string>$HOME/Library/Logs/groundfall.log</string>
+  <key>StandardErrorPath</key>
+  <string>$HOME/Library/Logs/groundfall.log</string>
+</dict>
+</plist>
+EOF
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/groundfall.plist
+```
+
+* `PATH` has to reach QEMU; launchd's default does not include
+  Homebrew's `/opt/homebrew/bin`.
+* `ProcessType` `Interactive` keeps macOS from throttling the service
+  and the VMs it starts as background work.
+* `AbandonProcessGroup` keeps launchd from stopping VMs along with the
+  service. They carry on and are adopted when it next starts.
+* `RELEASE_DISTRIBUTION` `none` leaves out Erlang distribution, which
+  would otherwise listen on every interface.
+
+After rebuilding the release, restart it with
+`launchctl kickstart -k gui/$(id -u)/groundfall`. To stop it,
+`launchctl bootout gui/$(id -u)/groundfall`; it comes back at the next
+login unless the plist is removed.
+
+**Linux**: a systemd user unit should work but is untested. If you
+write the unit, set `KillMode=process`: QEMU stays in the unit's
+cgroup, and the default would stop every VM whenever the service
+restarts.
 
 ## Debugging
 
@@ -335,14 +414,18 @@ would stop every VM whenever the service restarts.
   `/var/log/groundfall-seed.log` in the guest is the seed script's output.
 * A session's page in the web UI shows its recent connections and
   requests; the service's log has the same lines for every session.
+  Under the launchd agent above, that log is
+  `~/Library/Logs/groundfall.log`.
 * Start the service with `GROUNDFALL_PCAP=1` and every frame to and from
   each guest is written to `net.pcap` in its session directory.
 
 ## Limitations
 
-* Only run on Linux x86_64 with KVM so far. The QEMU arguments for
-  macOS (HVF) and aarch64 are written but untested, and there is no way
-  to build the guest image on macOS yet.
+* Run on Linux x86_64 with KVM and on macOS 26 on an Apple M2 with HVF
+  so far. The arguments for Intel Macs and for Linux on ARM are written
+  but untested.
+* On macOS a VM does not give back memory its guest has freed until it
+  stops.
 * The network stack does IPv4 TCP, DNS over UDP, and ping. Everything
   else is dropped: other UDP (so no QUIC, by design, and no NTP), IPv6,
   IP fragments.

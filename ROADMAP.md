@@ -4,10 +4,10 @@ Roughly in the order they seem worth doing.
 
 ## Soon
 
-* **macOS.** Run the QEMU backend on Apple Silicon with HVF, and solve
-  getting an image there (publish prebuilt images, or build inside a
-  bootstrap VM).
-* **Published images**, so nobody needs root or a Linux host to start.
+* **Memory on macOS.** QEMU on HVF does not give back what a guest
+  frees, so a VM there holds its high-water mark (docs/design.md).
+  libkrun 2.0 documents a way to return it.
+* **Published images**, so starting needs no image build.
 * **A glibc image** (Debian) beside Alpine, built to the same seed
   contract, for software that ships glibc-only binaries.
 * **Packaging**: a release, systemd user unit and launchd plist, and

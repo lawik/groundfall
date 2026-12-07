@@ -3,7 +3,8 @@
 Why groundfall is built the way it is, and what was looked at along the
 way. Claims marked *unverified* come from documentation or inference and
 were not tested here; everything in "measured" was, on one Linux x86_64
-host with KVM and QEMU 8.2.
+host with KVM and QEMU 8.2, unless it names macOS, where it was an
+Apple M2 with HVF and QEMU 10.0.
 
 ## The shape
 
@@ -93,7 +94,7 @@ without root**.
 | --- | --- | --- | --- | --- | --- |
 | Firecracker | yes | **no** | no, tap only | balloon with free page reporting, virtio-mem | No virtiofs. Tap means CAP_NET_ADMIN or a pre-made tap |
 | Cloud Hypervisor | yes | no | only as vhost-user (shared-memory virtqueues) | balloon with reporting, virtio-mem | Would need the stack to speak vhost-user |
-| **QEMU** | yes (KVM) | yes (HVF) | **yes**, `-netdev stream` / `dgram` | balloon with reporting on Linux; doubtful on HVF | Heaviest, most mature. `microvm` machine is x86 only |
+| **QEMU** | yes (KVM) | yes (HVF) | **yes**, `-netdev stream` / `dgram` | balloon with reporting on Linux; not on HVF (measured, below) | Heaviest, most mature. `microvm` machine is x86 only |
 | libkrun / krunkit | yes | yes | yes, unix stream (same framing as QEMU) or datagram | reporting only; a macOS mode that really frees pages is in the unreleased 2.0 API | A library: we would write the launcher. 1.x to 2.0 API break under way |
 | Virtualization.framework (vfkit) | no | yes | yes, one frame per datagram | classic balloon only; freed pages stay with the guest | macOS only |
 | crosvm | yes | no | vhost-user | *unverified* | |
@@ -147,8 +148,13 @@ What this does not handle:
   realistic load.
 * **macOS.** QEMU's balloon discards pages with `madvise`, and libkrun's
   header notes that on macOS this does not release memory a guest has
-  written. Expect a VM there to hold its high-water mark until it is
-  restarted. *Unverified*, and the main reason to look at libkrun 2.0
+  written. A VM there holds its high-water mark until it is restarted.
+  Measured on macOS: writing 3 GB to tmpfs in a guest took the QEMU
+  process's physical footprint (what Activity Monitor reports) from
+  4.4 GB to 7.3 GB, and it was still 7.3 GB 20 seconds after the file
+  was deleted. Its resident size did fall, which looks like memory
+  coming back but is not: the footprint also counts memory macOS has
+  compressed or swapped. This is the main reason to look at libkrun 2.0
   for that platform.
 
 ## The guest
