@@ -14,7 +14,17 @@ defmodule GroundfallWeb.SettingsLive do
   alias GroundfallWeb.Errors
 
   # Shown on the Policy and Templates pages, where they belong.
-  @elsewhere [:tls, :http, :other, :allow_private_networks, :template]
+  @elsewhere [
+    :tls,
+    :http,
+    :other,
+    :allow_private_networks,
+    :capture_traffic,
+    :capture_body_kb,
+    :capture_memory_mb,
+    :claude_oauth_token,
+    :template
+  ]
 
   @impl true
   def mount(_params, _session, socket) do

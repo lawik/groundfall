@@ -24,6 +24,9 @@ Roughly in the order they seem worth doing.
   instead of answering 502.
 * **Flow log** in SQLite and `gnd flows <name>`: what each session
   connected to, what was denied.
+* **Captured traffic on disk and as HAR**, so a capture outlives a
+  restart and opens in a browser's network tools; and capture turned on
+  per session, not only for all of them.
 * **Per-session policy**, on top of the global rules.
 * **Request and response hooks**: a behaviour for interceptors, so that
   rewriting or blocking by method, path or body is a module and not a
@@ -65,8 +68,8 @@ Roughly in the order they seem worth doing.
 * **More agents** behind `Groundfall.Agent`.
 * **A login for the web UI and API**, so they can listen somewhere less
   private than loopback or a tailnet.
-* **More in the web UI**: request and response bodies for intercepted
-  traffic, per-session rules, and holding a request for approval.
+* **More in the web UI**: per-session rules, and holding a request for
+  approval.
 * **Templates with files**, not only a script, and re-applying a
   changed template to an existing session.
 * **Driving agents through the Claude Agent SDK** for headless runs.

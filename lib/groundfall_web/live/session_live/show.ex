@@ -180,7 +180,16 @@ defmodule GroundfallWeb.SessionLive.Show do
 
       <section class="card border border-base-300 bg-base-100">
         <div class="card-body p-4 gap-2">
-          <h2 class="font-medium">Network</h2>
+          <div class="flex items-center gap-2">
+            <h2 class="flex-1 font-medium">Network</h2>
+            <.link
+              id="session-traffic"
+              navigate={~p"/traffic?#{[session: @session.name]}"}
+              class="btn btn-xs btn-ghost"
+            >
+              <.icon name="hero-arrows-right-left" class="size-4" /> Whole requests
+            </.link>
+          </div>
           <p class="text-xs text-base-content/60">
             Connections the guest opened and what was decided for them, requests relayed for it, and
             names it was refused. Newest first; kept in memory only.

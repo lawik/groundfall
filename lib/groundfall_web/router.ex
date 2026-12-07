@@ -58,10 +58,12 @@ defmodule GroundfallWeb.Router do
     live("/sessions/:name/terminal", TerminalLive)
     live("/templates", TemplateLive)
     live("/templates/:name", TemplateLive)
+    live("/traffic", TrafficLive)
     live("/policy", PolicyLive)
     live("/settings", SettingsLive)
 
     get "/ca.pem", DownloadController, :ca
     get "/gnd", DownloadController, :gnd
+    get "/traffic/:id/:part", DownloadController, :traffic
   end
 end

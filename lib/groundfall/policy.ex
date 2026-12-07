@@ -49,6 +49,27 @@ defmodule Groundfall.Policy do
     end
   end
 
+  @doc "The names of the headers `apply_headers/3` sets for `host`."
+  @spec injected_headers(String.t() | nil, String.t()) :: [String.t()]
+  def injected_headers(_session, host) do
+    for {pattern, name, _value} <- compiled().headers, Regex.match?(pattern, host), uniq: true, do: name
+  end
+
+  @doc "The values `apply_headers/3` sets for `host`, so that they can be blanked out wherever they would be shown."
+  @spec injected_values(String.t() | nil, String.t()) :: [String.t()]
+  def injected_values(_session, host) do
+    for {pattern, _name, value} <- compiled().headers, Regex.match?(pattern, host), uniq: true, do: value
+  end
+
+  @doc """
+  The header rules that come with agents rather than from the database,
+  as `{host, header}`: what the proxy adds for them, without the values.
+  """
+  @spec agent_header_rules() :: [{String.t(), String.t()}]
+  def agent_header_rules() do
+    for agent <- Groundfall.Agent.all(), {host, name, _value} <- agent.header_rules(), do: {host, name}
+  end
+
   @doc "Rebuilds the in-memory policy from the database."
   @spec reload() :: :ok
   def reload() do

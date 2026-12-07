@@ -160,6 +160,7 @@ defmodule Groundfall.Cli do
 
   defp takes_effect("web" <> _rest), do: "the web UI picks it up when the service next starts"
   defp takes_effect(key) when key in ~w(tls http other allow_private_networks), do: "it applies to new connections"
+  defp takes_effect("capture" <> _rest), do: "it applies to new requests; the Traffic page shows them"
   defp takes_effect(_key), do: "sessions pick it up when they next start"
 
   ## Policy

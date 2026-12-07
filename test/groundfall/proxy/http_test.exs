@@ -8,6 +8,7 @@ defmodule Groundfall.Proxy.HttpTest do
   alias Groundfall.Control
   alias Groundfall.Policy
   alias Groundfall.Proxy
+  alias Groundfall.Proxy.Capture
   alias Groundfall.Proxy.Flows
   alias Groundfall.Settings
 
@@ -47,6 +48,7 @@ defmodule Groundfall.Proxy.HttpTest do
 
   setup do
     for record <- Control.list_header_rules!() ++ Control.list_settings!(), do: Ash.destroy!(record)
+    Capture.clear()
     # The upstream in these tests is on loopback.
     :ok = Settings.put("allow_private_networks", "true")
     Policy.reload()
@@ -110,6 +112,55 @@ defmodule Groundfall.Proxy.HttpTest do
     response = exchange(socket, :gen_tcp, [head, body])
 
     assert response =~ "6000000 #{Base.encode16(:crypto.hash(:sha256, body))}"
+  end
+
+  test "with capture on, the exchange is kept whole but for the header the policy set", %{port: port} do
+    :ok = Settings.put("capture_traffic", "true")
+    Control.put_header_rule!("localhost", "authorization", "Bearer real")
+    {:ok, socket} = :gen_tcp.connect({127, 0, 0, 1}, Proxy.port(:http), [:binary, active: false])
+    :ok = Flows.register(socket, flow(:http, port))
+
+    request =
+      "POST /v1/things HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer placeholder\r\nContent-Length: 5\r\n\r\nhello"
+
+    assert exchange(socket, :gen_tcp, request) =~ "HTTP/1.1 201"
+    _synced = :sys.get_state(Capture)
+
+    assert [%{id: id, session: "test", method: "POST", status: 201, state: :done}] = Capture.list("test")
+    captured = Capture.get(id)
+    assert captured.url == "http://localhost:#{port}/v1/things"
+    assert captured.injected == ["authorization"]
+    assert {"authorization", "(set by groundfall, not kept)"} in captured.request_headers
+    refute Enum.any?(captured.request_headers, fn {_name, value} -> value =~ "Bearer" end)
+    assert captured.request_body == "hello"
+    assert captured.response_body =~ "POST /v1/things"
+    assert captured.response_size == byte_size(captured.response_body)
+    # The upstream echoes the headers it got, the added one too.
+    assert captured.response_body =~ "authorization=***********\n"
+    refute captured.response_body =~ "real"
+  end
+
+  test "a captured body is cut off at the limit, its size still whole", %{port: port} do
+    :ok = Settings.put("capture_traffic", "true")
+    :ok = Settings.put("capture_body_kb", "64")
+    {:ok, socket} = :gen_tcp.connect({127, 0, 0, 1}, Proxy.port(:http), [:binary, active: false])
+    :ok = Flows.register(socket, flow(:http, port))
+    body = :crypto.strong_rand_bytes(3_000_000)
+
+    head = "POST /digest HTTP/1.1\r\nHost: x\r\nContent-Length: #{byte_size(body)}\r\n\r\n"
+    assert exchange(socket, :gen_tcp, [head, body]) =~ "3000000 "
+    _synced = :sys.get_state(Capture)
+
+    assert [%{id: id, request_size: 3_000_000}] = Capture.list("test")
+    assert Capture.get(id).request_body == binary_part(body, 0, 65_536)
+  end
+
+  test "with capture off, nothing is kept", %{port: port} do
+    {:ok, socket} = :gen_tcp.connect({127, 0, 0, 1}, Proxy.port(:http), [:binary, active: false])
+    :ok = Flows.register(socket, flow(:http, port))
+    assert exchange(socket, :gen_tcp, "GET / HTTP/1.1\r\nHost: localhost\r\n\r\n") =~ "HTTP/1.1 201"
+    _synced = :sys.get_state(Capture)
+    assert Capture.list() == []
   end
 
   test "an unregistered client is refused" do

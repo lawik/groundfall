@@ -8,11 +8,14 @@ defmodule Groundfall.Events do
       record in `Groundfall.Control` is created, changed or removed.
     * `{:activity, session}` carries `{:activity, entry}` for every
       entry `Groundfall.Activity` records for that session.
+    * `:traffic` carries `{:traffic, summary}` as each exchange
+      `Groundfall.Proxy.Capture` keeps begins and finishes, and
+      `{:traffic_cleared, session}` (`nil` for all) when they are dropped.
   """
 
   @pubsub Groundfall.PubSub
 
-  @type topic :: :control | {:activity, String.t()}
+  @type topic :: :control | :traffic | {:activity, String.t()}
 
   @spec subscribe(topic()) :: :ok
   def subscribe(topic), do: Phoenix.PubSub.subscribe(@pubsub, name(topic))
@@ -26,5 +29,6 @@ defmodule Groundfall.Events do
   end
 
   defp name(:control), do: "control"
+  defp name(:traffic), do: "traffic"
   defp name({:activity, session}), do: "activity:" <> session
 end

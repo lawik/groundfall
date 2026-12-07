@@ -13,6 +13,7 @@ defmodule GroundfallWeb.WebTest do
   alias Groundfall.Activity
   alias Groundfall.Control
   alias Groundfall.Policy
+  alias Groundfall.Proxy.Capture
   alias Groundfall.Settings
   alias Groundfall.Templates
   alias GroundfallWeb.Access
@@ -167,8 +168,89 @@ defmodule GroundfallWeb.WebTest do
     refute html =~ "s3cret"
     assert {"authorization", "Bearer s3cret"} in Policy.apply_headers([], nil, "api.example.com")
 
+    # A rule's action changes in place.
+    view |> form("#rule-action-0", %{host: "*.tracker.example", action: "passthrough"}) |> render_change()
+    assert Policy.decide(nil, :tls, "ads.tracker.example", 443) == :passthrough
+    assert has_element?(view, "#rule-action-0 option[selected]", "pass through")
+
     view |> element("#rules button") |> render_click()
     assert Control.list_rules!() == []
+
+    # The Claude Code token is a header the proxy adds, so it is set here.
+    refute has_element?(view, "#agent-header-api\\.anthropic\\.com-authorization")
+    html = view |> form("#claude-token-form", %{token: "sk-ant-oat-secret"}) |> render_submit()
+    refute html =~ "sk-ant-oat-secret"
+    assert html =~ "set; type to replace"
+    assert Settings.get(:claude_oauth_token) == "sk-ant-oat-secret"
+    assert has_element?(view, "#headers", "from the Claude Code token")
+    assert {"authorization", "Bearer sk-ant-oat-secret"} in Policy.apply_headers([], nil, "api.anthropic.com")
+    view |> element("#clear-token") |> render_click()
+    assert Settings.get(:claude_oauth_token) == nil
+
+    # And so is traffic capture.
+    view |> form("#capture-form", %{on: "true"}) |> render_change()
+    assert Settings.get(:capture_traffic)
+    assert view |> form("#limit-capture_body_kb", %{value: "lots"}) |> render_submit() =~ "positive whole number"
+    view |> form("#limit-capture_memory_mb", %{value: "64"}) |> render_submit()
+    assert Settings.get(:capture_memory_mb) == 64
+    view |> form("#limit-capture_memory_mb", %{value: ""}) |> render_submit()
+    assert Settings.get(:capture_memory_mb) == 256
+    assert has_element?(view, "#policy-ca-download")
+  end
+
+  test "traffic: captured exchanges listed as they happen, opened, filtered and cleared", %{conn: conn} do
+    Capture.clear()
+    on_exit(fn -> Capture.clear() end)
+    {:ok, view, html} = live(conn, "/traffic")
+    assert html =~ "Turn capture on"
+
+    view |> form("#capture-toggle", %{on: "true"}) |> render_change()
+    assert Capture.enabled?()
+    assert render(view) =~ "Capture is on"
+
+    headers = [{"authorization", "Bearer real-secret"}, {"content-type", "application/json"}]
+    id = Capture.begin("watched", "POST", "https://api.example.com/v1/messages", headers, ["authorization"])
+    _synced = :sys.get_state(Capture)
+    assert has_element?(view, "#exchange-#{id}", "https://api.example.com/v1/messages")
+
+    Capture.finish(id, %{
+      status: 200,
+      request_body: ~s({"model":"x","stream":true}),
+      request_size: 27,
+      response_headers: [{"content-type", "text/event-stream"}],
+      response_body: "event: message_start\ndata: {}\n\n",
+      response_size: 31
+    })
+
+    other = Capture.begin("other", "GET", "https://elsewhere.example/", [], [])
+    Capture.finish(other, %{status: 404, response_body: <<0, 159, 146, 150>>, response_size: 4})
+    _synced = :sys.get_state(Capture)
+    assert has_element?(view, "#exchange-#{id}", "200")
+
+    # Picking one opens it beside the list.
+    view |> element("#exchange-#{id}") |> render_click()
+    assert_patch(view, "/traffic?id=#{id}")
+    assert has_element?(view, "#request", "added by groundfall")
+    assert has_element?(view, "#request", "\"model\": \"x\"")
+    assert has_element?(view, "#response", "event: message_start")
+    refute render(view) =~ "real-secret"
+
+    view |> element("#exchange-#{other}") |> render_click()
+    assert has_element?(view, "#response", "binary")
+
+    assert conn |> get("/traffic/#{id}/request") |> response(200) == ~s({"model":"x","stream":true})
+    assert conn |> get("/traffic/0/request") |> response(404)
+
+    # One session's, then all of them.
+    session("watched")
+    {:ok, view, _html} = live(conn, "/traffic?session=watched")
+    assert has_element?(view, "#exchange-#{id}")
+    refute has_element?(view, "#exchange-#{other}")
+
+    view |> element("#clear-traffic") |> render_click()
+    assert Capture.list("watched") == []
+    assert [%{session: "other"}] = Capture.list()
+    assert render(view) =~ "Capture is on"
   end
 
   test "settings, MCP servers and downloads", %{conn: conn} do
@@ -182,9 +264,9 @@ defmodule GroundfallWeb.WebTest do
     view |> form("#setting-disk_gb", %{value: ""}) |> render_submit()
     assert Settings.get(:disk_gb) == 40
 
-    html = view |> form("#setting-claude_oauth_token", %{value: "sk-secret-token"}) |> render_submit()
-    refute html =~ "sk-secret-token"
-    assert html =~ "set; type to replace"
+    # The proxy's own settings are on the Policy page.
+    refute has_element?(view, "#setting-claude_oauth_token")
+    refute has_element?(view, "#setting-capture_traffic")
 
     view
     |> form("#mcp-form", %{name: "docs", transport: "http", target: "https://mcp.example.com/mcp"})

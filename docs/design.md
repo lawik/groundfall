@@ -321,6 +321,18 @@ the DNS relay each record a line in `Groundfall.Activity` when they
 decide something; it keeps the last few hundred per session in memory.
 It is there to look over an agent's shoulder, not to be an audit log.
 
+Traffic capture goes one step further, and only when it is switched on:
+the proxy tees each body into its own process as it streams past, up to
+a limit, and hands the whole exchange to `Groundfall.Proxy.Capture`
+when the response ends. That keeps the relay itself unchanged, costs
+nothing with capture off, and leaves the data plane's hot path free of
+anything slower than appending to a buffer. Kept exchanges live in ETS
+under a memory budget, oldest dropped first; lists carry only
+summaries, so a page of them never copies bodies. Values the policy
+injects never enter the capture: the stored request headers are
+redacted before they are kept, and bodies are masked of those values in
+case a server echoes them.
+
 The same actions are served to programs: JSON:API through
 `ash_json_api` and an MCP endpoint through `ash_ai`, both on the web
 listener. Starting, stopping and removing a session are generic

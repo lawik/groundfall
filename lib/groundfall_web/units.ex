@@ -5,7 +5,8 @@ defmodule GroundfallWeb.Units do
   def bytes(nil), do: "-"
   def bytes(bytes) when bytes >= 1_073_741_824, do: "#{Float.round(bytes / 1_073_741_824, 1)} GB"
   def bytes(bytes) when bytes >= 1_048_576, do: "#{round(bytes / 1_048_576)} MB"
-  def bytes(bytes), do: "#{round(bytes / 1024)} kB"
+  def bytes(bytes) when bytes >= 1024, do: "#{round(bytes / 1024)} kB"
+  def bytes(bytes), do: "#{bytes} B"
 
   @spec memory_mb(pos_integer()) :: String.t()
   def memory_mb(megabytes), do: "#{Float.round(megabytes / 1024, 1)} GB"

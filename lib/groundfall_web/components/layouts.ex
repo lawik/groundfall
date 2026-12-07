@@ -66,6 +66,7 @@ defmodule GroundfallWeb.Layouts do
   defp nav() do
     [
       {"Sessions", "hero-command-line", ~p"/"},
+      {"Traffic", "hero-arrows-right-left", ~p"/traffic"},
       {"Templates", "hero-document-text", ~p"/templates"},
       {"Policy", "hero-shield-check", ~p"/policy"},
       {"Settings", "hero-cog-6-tooth", ~p"/settings"}

@@ -12,6 +12,7 @@ defmodule Groundfall.Sessions do
   alias Groundfall.Control
   alias Groundfall.Names
   alias Groundfall.Paths
+  alias Groundfall.Proxy.Capture
   alias Groundfall.Sessions.Server
   alias Groundfall.Settings
   alias Groundfall.Templates
@@ -122,6 +123,7 @@ defmodule Groundfall.Sessions do
 
     File.rm_rf!(Paths.session(name))
     Groundfall.Activity.forget(name)
+    Capture.clear(name)
     :ok
   end
 

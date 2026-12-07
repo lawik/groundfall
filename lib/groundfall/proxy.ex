@@ -42,6 +42,7 @@ defmodule Groundfall.Proxy do
     children = [
       CA,
       Groundfall.Proxy.Flows,
+      Groundfall.Proxy.Capture,
       {Finch, name: Groundfall.Finch, pools: finch_pools},
       Supervisor.child_spec({Bandit, [scheme: :http] ++ listener}, id: :http),
       %{id: :tls, start: {__MODULE__, :start_tls_listener, [listener]}, type: :supervisor}

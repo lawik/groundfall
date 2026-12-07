@@ -141,8 +141,13 @@ control plane as `gnd`, so the two can be mixed freely.
 * **Terminal**: the session's tmux in the browser. It is the same tmux
   session `gnd <name>` attaches to, so both can be open at once, and
   opening it starts a stopped session.
-* **Templates**, **Policy** and **Settings**: everything `gnd template`,
-  `gnd rule`, `gnd header`, `gnd mcp` and `gnd config` do.
+* **Traffic**: whole requests and responses of intercepted connections,
+  with headers and bodies, while traffic capture is on (below).
+* **Policy**: everything the proxy is told: the defaults, host rules,
+  the headers it adds (the Claude Code token among them), traffic
+  capture and its limits, and the CA certificate guests trust.
+* **Templates** and **Settings**: everything `gnd template`, `gnd mcp`
+  and the rest of `gnd config` do.
 
 **The UI has no login.** Whoever can reach its port can open a root
 shell in every session, read what guests do and change the policy, so
@@ -239,6 +244,30 @@ tested but has not been tried against the real API.** A token from
 
 Secrets are stored in plain text in the SQLite database, in a directory
 only your user can read.
+
+### Traffic capture
+
+```sh
+gnd config set capture_traffic true       # or the switch on the Traffic page
+gnd config set capture_body_kb 4096       # per body; default 1024
+gnd config set capture_memory_mb 512      # all of it; default 256
+```
+
+With capture on, the proxy keeps each request it relays from then on,
+whole: method, URL, headers and body as they went upstream, and the
+status, headers and body that came back. The Traffic page lists them as
+they happen, for every session or one, and shows a streamed response as
+pending until it ends. Bodies are decompressed (gzip, deflate, zstd)
+and JSON is pretty-printed for reading; the download link gives a body
+as it was sent.
+
+Captured traffic is kept in memory only and is gone when the service
+restarts. Each body is cut off at `capture_body_kb`, and past
+`capture_memory_mb` the oldest exchanges are dropped. Values of headers
+the proxy adds are never kept, and are masked if a server echoes them
+back; everything else is kept as sent, including any credential a guest
+sends itself. Only intercepted traffic can be captured: a connection
+that is passed through is never decrypted.
 
 ### Templates
 
@@ -414,6 +443,7 @@ restarts.
   `/var/log/groundfall-seed.log` in the guest is the seed script's output.
 * A session's page in the web UI shows its recent connections and
   requests; the service's log has the same lines for every session.
+  For what was in those requests, turn on traffic capture.
   Under the launchd agent above, that log is
   `~/Library/Logs/groundfall.log`.
 * Start the service with `GROUNDFALL_PCAP=1` and every frame to and from
