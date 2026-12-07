@@ -21,11 +21,15 @@ mkdir -p "$HOME/.claude"
 # - each agent on its own: no memory carried between conversations
 #   unless the operator puts it there, and no messages to or from other
 #   agents.
+# - no nonessential traffic: telemetry, error reporting, auto-updates
+#   and feedback prompts stay off, so what crosses the proxy is the
+#   agent's own work.
 jq --arg model "${CLAUDE_MODEL:-}" '
   .permissions.defaultMode = "auto"
   | (if $model != "" and .model == null then .model = $model else . end)
   | .autoMemoryEnabled = false
   | .crossSessionInbound = "refuse"
   | .permissions.deny = ((.permissions.deny // []) + ["SendMessage", "ListAgents"] | unique)
+  | .env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = "1"
 ' "$settings" > "$settings.tmp"
 mv "$settings.tmp" "$settings"
