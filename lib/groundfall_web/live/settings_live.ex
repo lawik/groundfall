@@ -9,9 +9,9 @@ defmodule GroundfallWeb.SettingsLive do
   alias Groundfall.Control
   alias Groundfall.Events
   alias Groundfall.Paths
-  alias Groundfall.Proxy.CA
   alias Groundfall.Settings
   alias GroundfallWeb.Errors
+  alias Horizon.Proxy.CA
 
   # Shown on the Policy and Templates pages, where they belong.
   @elsewhere [

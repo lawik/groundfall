@@ -13,9 +13,9 @@ defmodule Groundfall do
       behind each session, through a `Groundfall.Vmm`.
     * `Groundfall.Seed` and `Groundfall.Agent` - what gets put into a
       guest, and what is specific to the agent running there.
-    * `Groundfall.Net.Link` - the data plane's entry: a userspace
+    * `Horizon.Net.Link` - the data plane's entry: a userspace
       network stack that is the guest's only way out.
-    * `Groundfall.Proxy` - where intercepted connections are opened up,
+    * `Horizon.Proxy` - where intercepted connections are opened up,
       checked against `Groundfall.Policy` and sent on.
   """
 end

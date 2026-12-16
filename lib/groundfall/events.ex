@@ -7,9 +7,9 @@ defmodule Groundfall.Events do
     * `:control` carries `{:control_changed, resource}` whenever a
       record in `Groundfall.Control` is created, changed or removed.
     * `{:activity, session}` carries `{:activity, entry}` for every
-      entry `Groundfall.Activity` records for that session.
+      entry `Horizon.Activity` records for that session.
     * `:traffic` carries `{:traffic, summary}` as each exchange
-      `Groundfall.Proxy.Capture` keeps begins and finishes, and
+      `Horizon.Proxy.Capture` keeps begins and finishes, and
       `{:traffic_cleared, session}` (`nil` for all) when they are dropped.
   """
 

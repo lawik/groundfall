@@ -19,16 +19,16 @@ defmodule Groundfall.Sessions.Server do
   alias Groundfall.Agent
   alias Groundfall.Control
   alias Groundfall.Image
-  alias Groundfall.Net
-  alias Groundfall.Net.Dns
-  alias Groundfall.Net.Forward
-  alias Groundfall.Net.Link
   alias Groundfall.Paths
-  alias Groundfall.Proxy.Router
   alias Groundfall.Seed
   alias Groundfall.Sessions
   alias Groundfall.Templates
   alias Groundfall.Vmm
+  alias Horizon.Net
+  alias Horizon.Net.Dns
+  alias Horizon.Net.Forward
+  alias Horizon.Net.Link
+  alias Horizon.Proxy.Router
 
   require Logger
 
@@ -208,7 +208,10 @@ defmodule Groundfall.Sessions.Server do
       gateway_ip: Net.gateway_ip(),
       guest_mac: session.mac |> String.split(":") |> Enum.map(&String.to_integer(&1, 16)) |> :binary.list_to_bin(),
       router: &Router.route/1,
-      mtu: Net.mtu()
+      mtu: Net.mtu(),
+      # With GROUNDFALL_PCAP set in the service's environment, every frame
+      # is also written to net.pcap in the session's directory.
+      pcap: if(System.get_env("GROUNDFALL_PCAP"), do: Path.join(dir, "net.pcap"))
     )
   end
 

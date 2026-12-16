@@ -478,8 +478,11 @@ restarts.
 mix precommit    # compile with warnings as errors, format, credo --strict, test
 ```
 
-The tests need no VM: `test/groundfall/net/link_test.exs` plays the
-guest, speaking raw Ethernet frames to the stack.
+The network stack and the proxy are the
+[horizon](https://github.com/lawik/horizon) library, shared with
+nightsky; Groundfall supplies its policy and settings through
+`Groundfall.NetHooks`. Horizon's own tests need no VM: its link test
+plays the guest, speaking raw Ethernet frames to the stack.
 
 More:
 

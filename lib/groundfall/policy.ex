@@ -15,6 +15,7 @@ defmodule Groundfall.Policy do
 
   alias Groundfall.Control
   alias Groundfall.Settings
+  alias Horizon.Rules
 
   @type action :: :mitm | :passthrough | :deny
   @type kind :: :tls | :http | :unknown | :dns
@@ -22,7 +23,7 @@ defmodule Groundfall.Policy do
   @doc "What to do with a connection of `kind` to `host`."
   @spec decide(String.t() | nil, kind(), String.t() | nil, :inet.port_number()) :: action() | :allow
   def decide(_session, kind, host, _port) do
-    case host && match(compiled().rules, host) do
+    case Rules.match(compiled().rules, host) do
       nil -> default(kind)
       :deny -> :deny
       _action when kind == :dns -> :allow
@@ -73,31 +74,19 @@ defmodule Groundfall.Policy do
   @doc "Rebuilds the in-memory policy from the database."
   @spec reload() :: :ok
   def reload() do
-    rules =
-      Control.list_rules!()
-      |> Enum.sort_by(&(-String.length(&1.host)))
-      |> Enum.map(&{compile(&1.host), &1.action})
+    rules = Rules.compile(for rule <- Control.list_rules!(), do: {rule.host, rule.action})
 
     stored =
-      for rule <- Control.list_header_rules!(), do: {compile(rule.host), String.downcase(rule.header), rule.value}
+      for rule <- Control.list_header_rules!(), do: {Rules.pattern(rule.host), String.downcase(rule.header), rule.value}
 
     :persistent_term.put(__MODULE__, %{rules: rules, headers: stored ++ agent_headers()})
   end
 
   defp agent_headers() do
     for agent <- Groundfall.Agent.all(), {host, name, value} <- agent.header_rules() do
-      {compile(host), name, value}
+      {Rules.pattern(host), name, value}
     end
   end
 
   defp compiled(), do: :persistent_term.get(__MODULE__, %{rules: [], headers: []})
-
-  defp match(rules, host) do
-    Enum.find_value(rules, fn {pattern, action} -> if Regex.match?(pattern, host), do: action end)
-  end
-
-  defp compile(pattern) do
-    source = pattern |> String.downcase() |> Regex.escape() |> String.replace("\\*", ".*")
-    Regex.compile!("\\A#{source}\\z")
-  end
 end

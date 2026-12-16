@@ -8,12 +8,12 @@ defmodule GroundfallWeb.SessionLive.Show do
 
   import GroundfallWeb.SessionComponents
 
-  alias Groundfall.Activity
   alias Groundfall.Events
   alias Groundfall.Paths
   alias Groundfall.Sessions
   alias GroundfallWeb.Errors
   alias GroundfallWeb.Units
+  alias Horizon.Activity
 
   @refresh 5_000
   @activity_shown 200

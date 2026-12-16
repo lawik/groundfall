@@ -2,17 +2,17 @@ defmodule GroundfallWeb.TrafficLive do
   @moduledoc """
   Intercepted traffic in full: each request the proxy relayed while
   capture was on, with its headers and body and the response that came
-  back, as it happens. See `Groundfall.Proxy.Capture`.
+  back, as it happens. See `Horizon.Proxy.Capture`.
   """
 
   use GroundfallWeb, :live_view
 
   alias Groundfall.Events
   alias Groundfall.Policy
-  alias Groundfall.Proxy.Capture
   alias Groundfall.Sessions
   alias Groundfall.Settings
   alias GroundfallWeb.Units
+  alias Horizon.Proxy.Capture
 
   @shown 500
   # Beyond this a body is only offered as a download, since the page

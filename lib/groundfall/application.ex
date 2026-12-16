@@ -3,23 +3,20 @@ defmodule Groundfall.Application do
 
   use Application
 
-  alias Groundfall.Net.Dns
   alias Groundfall.Paths
 
   @impl true
   def start(_type, _args) do
     File.mkdir_p!(Paths.home())
     File.chmod!(Paths.home(), 0o700)
-    Dns.init()
 
     children =
       [
         {Phoenix.PubSub, name: Groundfall.PubSub},
-        Groundfall.Activity,
         Groundfall.Repo,
         {Ecto.Migrator, repos: [Groundfall.Repo], skip: Application.get_env(:groundfall, :skip_migrations, false)},
         %{id: :load_policy, start: {__MODULE__, :load_policy, []}, restart: :temporary},
-        Groundfall.Proxy,
+        {Horizon, ca_dir: Path.join(Paths.home(), "ca")},
         {Registry, keys: :unique, name: Groundfall.Sessions.Registry},
         {DynamicSupervisor, name: Groundfall.Sessions.Supervisor, strategy: :one_for_one},
         %{id: GroundfallWeb.Endpoint, start: {GroundfallWeb.Access, :start_endpoint, []}, type: :supervisor}

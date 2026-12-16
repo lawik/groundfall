@@ -33,6 +33,7 @@ defmodule Groundfall.MixProject do
   # Run "mix help deps" to learn about dependencies.
   defp deps() do
     [
+      {:horizon, github: "lawik/horizon"},
       {:bandit, "~> 1.5"},
       {:plug, "~> 1.16"},
       {:finch, "~> 0.19"},

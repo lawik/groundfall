@@ -21,10 +21,10 @@ defmodule Groundfall.Seed do
   """
 
   alias Groundfall.Control
-  alias Groundfall.Net
-  alias Groundfall.Net.Packet
-  alias Groundfall.Proxy.CA
   alias Groundfall.Templates
+  alias Horizon.Net
+  alias Horizon.Net.Packet
+  alias Horizon.Proxy.CA
 
   @ca_path "/usr/local/share/ca-certificates/groundfall.crt"
   @workspace "/root/workspace"

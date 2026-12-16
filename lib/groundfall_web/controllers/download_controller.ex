@@ -7,8 +7,8 @@ defmodule GroundfallWeb.DownloadController do
   use GroundfallWeb, :controller
 
   alias Groundfall.Policy
-  alias Groundfall.Proxy.CA
-  alias Groundfall.Proxy.Capture
+  alias Horizon.Proxy.CA
+  alias Horizon.Proxy.Capture
 
   @spec ca(Plug.Conn.t(), map()) :: Plug.Conn.t()
   def ca(conn, _params) do

@@ -10,13 +10,13 @@ defmodule GroundfallWeb.WebTest do
   import Plug.Conn, only: [put_req_header: 3]
   import Phoenix.LiveViewTest
 
-  alias Groundfall.Activity
   alias Groundfall.Control
   alias Groundfall.Policy
-  alias Groundfall.Proxy.Capture
   alias Groundfall.Settings
   alias Groundfall.Templates
   alias GroundfallWeb.Access
+  alias Horizon.Activity
+  alias Horizon.Proxy.Capture
 
   @endpoint GroundfallWeb.Endpoint
 

@@ -1,4 +1,7 @@
 import Config
+
+# The data plane (Horizon) asks Groundfall for its policy and settings.
+config :horizon, hooks: Groundfall.NetHooks, label: "groundfall"
 config :groundfall, Groundfall.Repo, timeout: 15_000, busy_timeout: 16_000
 config :groundfall, ecto_repos: [Groundfall.Repo], ash_domains: [Groundfall.Control]
 

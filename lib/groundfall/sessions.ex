@@ -12,11 +12,11 @@ defmodule Groundfall.Sessions do
   alias Groundfall.Control
   alias Groundfall.Names
   alias Groundfall.Paths
-  alias Groundfall.Proxy.Capture
   alias Groundfall.Sessions.Server
   alias Groundfall.Settings
   alias Groundfall.Templates
   alias Groundfall.Vmm
+  alias Horizon.Proxy.Capture
 
   require Logger
 
@@ -122,7 +122,7 @@ defmodule Groundfall.Sessions do
     end
 
     File.rm_rf!(Paths.session(name))
-    Groundfall.Activity.forget(name)
+    Horizon.Activity.forget(name)
     Capture.clear(name)
     :ok
   end

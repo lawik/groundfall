@@ -34,7 +34,8 @@ Roughly in the order they seem worth doing.
 * **Services at the gateway address**: MCP servers and other endpoints
   hosted by groundfall itself, reachable from the guest at `10.0.2.2`
   without existing on any real network.
-* **DHCP**, so images that expect it work without the seed script.
+* **Drop the static network setup from the seed script**: the link
+  answers DHCP now (and NTP), so images that expect DHCP already work.
 * **Larger MTU** on the link, to cut per-packet work, and a NIF for
   checksums if profiling says so.
 * **Pin the resolved address** when connecting upstream, closing the

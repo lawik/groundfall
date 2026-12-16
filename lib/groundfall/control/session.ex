@@ -133,7 +133,7 @@ defmodule Groundfall.Control.Session do
 
       run fn input, _context ->
         entries =
-          for entry <- Groundfall.Activity.recent(input.arguments.name, input.arguments.limit) do
+          for entry <- Horizon.Activity.recent(input.arguments.name, input.arguments.limit) do
             %{at: DateTime.to_iso8601(entry.at), kind: entry.kind, outcome: entry.action, summary: entry.summary}
           end
 

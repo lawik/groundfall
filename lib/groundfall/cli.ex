@@ -10,11 +10,11 @@ defmodule Groundfall.Cli do
   alias Groundfall.Control
   alias Groundfall.Names
   alias Groundfall.Paths
-  alias Groundfall.Proxy.CA
   alias Groundfall.Sessions
   alias Groundfall.Settings
   alias Groundfall.Templates
   alias Groundfall.Vmm
+  alias Horizon.Proxy.CA
 
   @type result :: {:ok, iodata()} | {:exec, Path.t()} | {:error, String.t()}
 

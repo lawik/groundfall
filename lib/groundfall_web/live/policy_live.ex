@@ -10,9 +10,9 @@ defmodule GroundfallWeb.PolicyLive do
   alias Groundfall.Control
   alias Groundfall.Events
   alias Groundfall.Policy
-  alias Groundfall.Proxy.CA
   alias Groundfall.Settings
   alias GroundfallWeb.Errors
+  alias Horizon.Proxy.CA
 
   @kinds [
     tls: "TLS connections",

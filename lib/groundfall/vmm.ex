@@ -5,7 +5,7 @@ defmodule Groundfall.Vmm do
   The requirements that shape the choice of VMM are all here: boot a
   kernel directly, attach two block devices, and above all connect the
   guest's network device to a unix socket instead of anything on the
-  host's network (see `Groundfall.Net.Link`).
+  host's network (see `Horizon.Net.Link`).
 
   A VM is started detached from this process and found again through its
   directory, so that restarting the service leaves VMs running.
