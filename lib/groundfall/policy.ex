@@ -33,7 +33,8 @@ defmodule Groundfall.Policy do
 
   defp default(:tls), do: Settings.get(:tls)
   defp default(:http), do: Settings.get(:http)
-  defp default(:unknown), do: Settings.get(:other)
+  # SSH is "any other TCP connection" as far as the settings go.
+  defp default(kind) when kind in [:unknown, :ssh], do: Settings.get(:other)
   defp default(:dns), do: :allow
 
   @doc """

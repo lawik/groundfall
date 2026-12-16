@@ -42,6 +42,8 @@ defmodule Groundfall.ControlTest do
 
   test "defaults: TLS and HTTP are intercepted, the rest passes" do
     assert Policy.decide("s", :tls, "example.com", 443) == :mitm
+    # SSH falls under the setting for other TCP connections.
+    assert Policy.decide("s", :ssh, "example.com", 22) == :passthrough
     assert Policy.decide("s", :http, "example.com", 80) == :mitm
     assert Policy.decide("s", :unknown, "example.com", 22) == :passthrough
     assert Policy.decide("s", :unknown, nil, 22) == :passthrough

@@ -208,6 +208,9 @@ defmodule Groundfall.Sessions.Server do
       gateway_ip: Net.gateway_ip(),
       guest_mac: session.mac |> String.split(":") |> Enum.map(&String.to_integer(&1, 16)) |> :binary.list_to_bin(),
       router: &Router.route/1,
+      # Decide on the SYN where the host settles it, so the guest sees
+      # real latency and real refusals.
+      preroute: &Router.preroute/1,
       mtu: Net.mtu(),
       # With GROUNDFALL_PCAP set in the service's environment, every frame
       # is also written to net.pcap in the session's directory.
